@@ -1,3 +1,4 @@
+export const fridgeAccessTimeoutMs = 450_000;
 export const doorSteps = {
   preparing: ['Placez la main sur la poignée du frigo du haut. Tirez dès le déclic.', 'Hold the upper fridge handle. Pull when you hear the click.'],
   unlocking: ['Ouvrez la porte du frigo dès le déclic.', 'Open the fridge door when you hear the click.'],

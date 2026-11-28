@@ -1,6 +1,6 @@
 'use client';
 import { refundMessage, settlePayment } from '@/lib/payment-settlement';
-import {pendingDoorStep,type DoorStep} from '@/lib/fridge-instructions';
+import {fridgeAccessTimeoutMs,pendingDoorStep,type DoorStep} from '@/lib/fridge-instructions';
 import {FridgeDoorPrompt} from './fridge-door-prompt';
 import {cartPricing,productSellingCents,productDepositCents} from '@/lib/cart-pricing';
 import { ProductPhoto } from './product-photo';
@@ -237,7 +237,7 @@ function RetailCartPanel({
         const started = await response.json();
         if (!response.ok || !started.ok) throw new Error(started.error || 'Ouverture indisponible');
         setDoorStep(pendingDoorStep(started.phase));
-        const deadline = Date.now() + 240000;
+        const deadline = Date.now() + fridgeAccessTimeoutMs;
         let complete = false;
         while (Date.now() < deadline) {
           await new Promise(resolve => setTimeout(resolve, 1000));

@@ -1,6 +1,6 @@
 'use client';
 import {FridgeDoorPrompt} from './fridge-door-prompt';
-import {pendingDoorStep,type DoorStep} from '@/lib/fridge-instructions';
+import {fridgeAccessTimeoutMs,pendingDoorStep,type DoorStep} from '@/lib/fridge-instructions';
 import {refundMessage} from '@/lib/payment-settlement';
 import {productSellingCents,productDepositCents} from '@/lib/cart-pricing';
 import {useEffect,useRef,useState} from 'react';
@@ -44,7 +44,7 @@ export function EmployeeCartPanel({cartItems,onRemoveItem,onUpdateQuantity,onCle
     });
     setDoorStep(pendingDoorStep(access.phase));
     let completed = false;
-    const end = Date.now() + 200000;
+    const end = Date.now() + fridgeAccessTimeoutMs;
     while (Date.now() < end && alive.current) {
      await delay(1000);
      const status = await call('fridge/status', {sessionId:quote.id});
