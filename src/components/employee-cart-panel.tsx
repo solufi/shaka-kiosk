@@ -1,5 +1,6 @@
 'use client';
-import {fridgeInstructions} from '@/lib/fridge-instructions';
+import {FridgeDoorPrompt} from './fridge-door-prompt';
+import {pendingDoorStep,type DoorStep} from '@/lib/fridge-instructions';
 import {refundMessage} from '@/lib/payment-settlement';
 import {productSellingCents,productDepositCents} from '@/lib/cart-pricing';
 import {useEffect,useRef,useState} from 'react';
@@ -13,17 +14,18 @@ type Quote={id:string;employeeName:string;totalCents:number;items:{productId:str
 async function call(path:string,body?:object){const response=await fetch('/api/machine/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,cache:'no-store'});const d=await response.json();if((!response.ok||!d.ok)&&!(path==='vend'&&d.dropDetected===false&&!d.uncertain))throw Error(d.error||'Machine indisponible');return d;}
 export function EmployeeCartPanel({cartItems,onRemoveItem,onUpdateQuantity,onClearCart,onPurchase,config}:CartPanelProps&{config:any}){
  const [code,setCode]=useState(''),[open,setOpen]=useState(false),[quote,setQuote]=useState<Quote|null>(null),[stage,setStage]=useState<'code'|'quote'|'waiting'|'dispensing'|'done'|'review'>('code'),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[photoMissing,setPhotoMissing]=useState(false),[pending,setPending]=useState('');
+ const [doorStep,setDoorStep]=useState<DoorStep|null>(null);
  const dialog=useRef<HTMLDialogElement>(null),working=useRef(false),cancelled=useRef(false),alive=useRef(true);
  useEffect(()=>{alive.current=true;const sid=sessionStorage.getItem(pendingKey);if(sid){setPending(sid);setStage('review');setError('Un retrait a été interrompu. Vérifiez son résultat avant un nouvel essai.');setOpen(true);}return()=>{alive.current=false;};},[]);
  useEffect(()=>{if(open)dialog.current?.showModal();else dialog.current?.close();},[open]);
  useEffect(()=>{if(!open||busy||pending)return;const timer=setTimeout(()=>{setOpen(false);setCode('');setQuote(null);},60000);return()=>clearTimeout(timer);},[open,busy,pending,code]);
- function close(){if(busy||pending)return;if(stage==='done')onClearCart();setOpen(false);setCode('');setQuote(null);setError('');setStage('code');}
+ function close(){if(busy||pending)return;setDoorStep(null);if(stage==='done')onClearCart();setOpen(false);setCode('');setQuote(null);setError('');setStage('code');}
  function clearPending(){sessionStorage.removeItem(pendingKey);setPending('');window.dispatchEvent(new Event('shaka:employee-session'));}
  async function prepare(){if(working.current)return;working.current=true;setBusy(true);setError('');try{const d=await call('employee/prepare',{id:'emp-'+crypto.randomUUID(),code,items:cartItems.map(i=>({productId:i.id,qty:i.orderQuantity,price:productSellingCents(i)}))});setQuote(d);setCode('');setStage('quote');}catch(e){setError((e as Error).message);}finally{working.current=false;setBusy(false);}}
  async function cancel(){cancelled.current=true;setError('');try{await call('employee/cancel',{id:pending});clearPending();setStage('done');setMessage('Retrait annulé.');}catch(e){setStage('review');setError((e as Error).message);}}
  async function finishPayment(id:string){const end=Date.now()+190000;while(alive.current&&Date.now()<end){const result=await call('employee/finish',{id});if(!result.pending)return result;setStage('dispensing');setMessage(refundMessage(result.refund)||result.message||'Règlement en cours. / Processing payment.');await delay(1000);}throw Error('Remboursement non confirmé : contactez le responsable de la machine.');}
  async function finishInterrupted(){if(working.current)return;working.current=true;setBusy(true);try{const d=await finishPayment(pending);if(d.status==='review')throw Error('Résultat incertain : contactez le responsable de la machine.');clearPending();setStage('done');setMessage(refundMessage(d.refund)||(d.status==='complete'?'Retrait confirmé.':'Retrait clôturé selon les articles confirmés.'));onPurchase();}catch(e){setError((e as Error).message);}finally{working.current=false;setBusy(false);}}
- async function start(){if(!quote||working.current)return;working.current=true;cancelled.current=false;setBusy(true);setError('');setStage('waiting');setMessage(quote.totalCents?'Réservation du terminal…':'Préparation du retrait…');
+ async function start(){if(!quote||working.current)return;setDoorStep(null);working.current=true;cancelled.current=false;setBusy(true);setError('');setStage('waiting');setMessage(quote.totalCents?'Réservation du terminal…':'Préparation du retrait…');
   sessionStorage.setItem(pendingKey,quote.id);setPending(quote.id);window.dispatchEvent(new Event('shaka:employee-session'));
   try{
    const start=await call('employee/start',{id:quote.id,totalCents:quote.totalCents});
@@ -36,28 +38,28 @@ export function EmployeeCartPanel({cartItems,onRemoveItem,onUpdateQuantity,onCle
    for(const item of quote.items.filter(i=>!i.useRelay)){for(let n=0;n<item.qty;n++){setMessage(`Distribution : ${item.name} (${n+1}/${item.qty})`);const d=await call('vend',{sessionId:quote.id,commandId:`${quote.id}:${item.productId}:${n}`,productId:item.productId,location:item.location,free:start.free});if(d.uncertain)throw Error('Distribution non confirmée : ne relancez pas le retrait.');if(d.dropDetected!==true){stopped=true;break;}}if(stopped)break;}
    const fridge=quote.items.filter(i=>i.useRelay);
    if (fridge.length && !stopped) {
-    setMessage(fridgeInstructions('preparing'));
+    setMessage('');setDoorStep('preparing');
     const access = await call('fridge/access', {
      sessionId: quote.id, paid: !start.free, items: fridge.map(i => ({productId:i.productId,qty:i.qty})),
     });
-    setMessage(fridgeInstructions(access.phase));
+    setDoorStep(pendingDoorStep(access.phase));
     let completed = false;
     const end = Date.now() + 200000;
     while (Date.now() < end && alive.current) {
      await delay(1000);
      const status = await call('fridge/status', {sessionId:quote.id});
      if (status.pending) {
-      setMessage(fridgeInstructions(status.phase));
+      setDoorStep(pendingDoorStep(status.phase));
       continue;
      }
      if (!status.accessCompleted) throw Error('Fermeture du frigo non confirmée. Contactez le responsable.');
-     completed = true;
+     setDoorStep('closed');completed = true;
      break;
     }
     if (!completed) throw Error('Accès au frigo à vérifier.');
    }
    const result=await finishPayment(quote.id);if(result.status==='review')throw Error('Retrait à vérifier par le responsable.');clearPending();setStage('done');setMessage(refundMessage(result.refund)||(result.status==='complete'?'Votre retrait est confirmé.':`Retrait partiel. Montant encaissé : ${money(result.payment.capturedCents)}.`));onPurchase();
-  }catch(e){if(!cancelled.current){setStage('review');setError((e as Error).message);}}
+  }catch(e){setDoorStep(previous=>previous && previous!=='closed'?'unknown':previous);if(!cancelled.current){setStage('review');setError((e as Error).message);}}
   finally{working.current=false;setBusy(false);}
  }
  const blocked=!config.available||config.offline;
@@ -69,7 +71,8 @@ export function EmployeeCartPanel({cartItems,onRemoveItem,onUpdateQuantity,onCle
  {error&&<p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-4">{error}</p>}
  {stage==='code'&&<><label className="grid gap-2">Code employé<input aria-label="Code employé" type="password" autoComplete="off" value={code} maxLength={100} onChange={e=>setCode(e.target.value.toUpperCase())} className="rounded-lg border bg-background p-4 text-2xl"/></label><VirtualKeyboard value={code} onChange={s=>setCode(s.slice(0,100))} uppercase/><button disabled={busy||!code.trim()} onClick={()=>void prepare()} className="w-full rounded-xl bg-primary p-4 font-semibold text-primary-foreground">{busy?'Vérification…':'Valider mon code'}</button></>}
  {stage==='quote'&&quote&&<><p>Bonjour {quote.employeeName}.</p><ul className="space-y-2">{quote.items.map(i=><li key={i.productId} className="flex justify-between gap-4 border-b py-2"><span>{i.qty} × {i.name}</span><span>{i.price?money(i.price*i.qty):'Fourni par l’entreprise'}</span></li>)}</ul><p className="text-2xl font-semibold">À payer : {money(quote.totalCents)}</p><p className="text-sm text-muted-foreground">Une photo externe sera prise au démarrage. Pour le frigo, prenez uniquement la quantité sélectionnée. {quote.totalCents>0?'Le paiement doit être autorisé avant la distribution.':''}</p><button disabled={busy} onClick={()=>void start()} className="w-full rounded-xl bg-primary p-4 font-semibold text-primary-foreground">{quote.totalCents?'Confirmer et payer au terminal':'Confirmer le retrait gratuit'}</button></>}
- {['waiting','dispensing','done'].includes(stage)&&<p role="status" className="whitespace-pre-line text-xl leading-relaxed">{message}</p>}
+ {doorStep&&['dispensing','done','review'].includes(stage)&&<FridgeDoorPrompt phase={doorStep}/>}
+ {message&&['waiting','dispensing','done'].includes(stage)&&<p role="status" className="whitespace-pre-line text-xl leading-relaxed">{message}</p>}
  {photoMissing&&stage!=='code'&&<p className="text-sm text-amber-600">Photo indisponible — le retrait est enregistré avec cette mention.</p>}
  {stage==='waiting'&&pending&&<button className="rounded-lg border px-4 py-3" onClick={()=>void cancel()}>Annuler avant la distribution</button>}
  {stage==='review'&&pending&&<div className="space-y-3"><p className="text-sm text-muted-foreground">Aucune nouvelle distribution ne sera lancée. Le responsable peut vérifier ce retrait dans Fleet.</p><div className="flex flex-wrap gap-3"><button disabled={busy} className="rounded-lg border px-4 py-3" onClick={()=>void finishInterrupted()}>Clôturer selon les résultats confirmés</button><button disabled={busy} className="rounded-lg border px-4 py-3" onClick={()=>void cancel()}>Annuler si rien n’a été distribué</button></div></div>}

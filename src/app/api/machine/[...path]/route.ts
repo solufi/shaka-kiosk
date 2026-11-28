@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 export const dynamic = 'force-dynamic';
-const reads = new Set(['employee/config','health','stripe/status','door-status','proximity/status','proximity/summary','proximity/stats/today','proximity/events','nayax/status']);
+const reads = new Set(['employee/config','health','fridge/guidance','stripe/status','door-status','proximity/status','proximity/summary','proximity/stats/today','proximity/events','nayax/status']);
 const writes = new Set(['employee/prepare','employee/start','employee/finish','employee/cancel','purchase/free','stripe/pay','stripe/cancel','stripe/reset','stripe/vend-result','corporate/validate','vend','fridge/access','fridge/status','receipt/send']);
 async function proxy(request: NextRequest, ctx: {params: Promise<{path: string[]}>}) {
   const route = (await ctx.params).path.join('/');

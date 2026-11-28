@@ -43,15 +43,16 @@ test('zero-price fridge checkout retains its purchase identity through closing a
  t.after(()=>Renderer.act(()=>tree.unmount()));
  const button=label=>tree.root.findAllByType('button').find(n=>text(n).includes(label));
  await Renderer.act(async()=>{await button('Valider la commande gratuite').props.onClick();});
- const deadline=Date.now()+6000;
+ const deadline=Date.now()+10500;
  const prompts=new Set();
  while(!tree.root.findAllByType(ReceiptPrompt).length && Date.now()<deadline){
   await Renderer.act(async()=>{await delay(100);});
   for(const p of tree.root.findAllByProps({role:'status'}))prompts.add(text(p));
  }
- assert.ok(prompts.has('Placez la main sur la poignée du frigo du haut. Tirez dès le déclic.'));
- assert.ok(prompts.has('Ouvrez la porte du frigo et prenez vos articles.'));
- assert.ok(prompts.has('Refermez la porte du frigo pour terminer.'));
+ assert.ok([...prompts].some(p=>p.includes('Placez la main sur la poignée') && p.includes('Hold the upper fridge handle')));
+ assert.ok([...prompts].some(p=>p.includes('Ouvrez la porte du frigo') && p.includes('Open the fridge door')));
+ assert.ok([...prompts].some(p=>p.includes('Refermez la porte du frigo pour terminer.') && p.includes('Close the fridge door to finish.')));
+ assert.ok([...prompts].some(p=>p.includes('Porte du frigo bien fermée.') && p.includes('Fridge door closed.')));
  assert.equal(calls.filter(c=>c.url.endsWith('/fridge/access')).length,1);
  assert.equal(tree.root.findAllByType(ReceiptPrompt).length,1,'Receipt offered after a confirmed door cycle');
  assert.equal(clears,0,'Cart must survive until the receipt question is answered');

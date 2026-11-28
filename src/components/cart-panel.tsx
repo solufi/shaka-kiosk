@@ -1,6 +1,7 @@
 'use client';
 import { refundMessage, settlePayment } from '@/lib/payment-settlement';
-import { fridgeInstructions } from '@/lib/fridge-instructions';
+import {pendingDoorStep,type DoorStep} from '@/lib/fridge-instructions';
+import {FridgeDoorPrompt} from './fridge-door-prompt';
 import {cartPricing,productSellingCents,productDepositCents} from '@/lib/cart-pricing';
 import { ProductPhoto } from './product-photo';
 import { useTestMode } from './test-mode';
@@ -13,7 +14,6 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/componen
 import { Separator } from '@/components/ui/separator';
 import {
   ArrowDown,
-  ArrowUp,
   ArrowLeft,
   ArrowRight,
   MinusCircle,
@@ -22,8 +22,6 @@ import {
   XCircle,
   Loader2,
   CheckCircle,
-  DoorOpen,
-  DoorClosed,
   Package,
 } from 'lucide-react';
 import { PromoInput, type AppliedPromo } from './promo-input';
@@ -38,7 +36,6 @@ const MACHINE_ID =
 const PAYMENT_TIMEOUT_SECONDS = 120;
 const REDEMPTION_FLUSH_INTERVAL_MS = 60000;
 const PAYMENT_POLL_INTERVAL_MS = 1000;
-const DOOR_POLL_INTERVAL_MS = 1000;
 const SUCCESS_DISPLAY_MS = 8000;
 
 function getVendApiBase(): string {
@@ -68,7 +65,6 @@ type PaymentState =
   | 'approved'
   | 'dispensing'
   | 'success_normal'
-  | 'success_fridge'
   | 'vend_failed'
   | 'denied'
   | 'timeout';
@@ -99,7 +95,13 @@ function RetailCartPanel({
   const readerIsOnLeft = /\bgauche\b/i.test(readerLocation);
   const ReaderArrow = readerIsOnLeft ? ArrowLeft : ArrowRight;
   const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [doorClosed, setDoorClosed] = useState(false);
+  const [doorStep,setDoorStep]=useState<DoorStep|null>(null);
+  const [showReceipt,setShowReceipt]=useState(false);
+  useEffect(()=>{
+    if(doorStep!=='closed')return;
+    const timer=setTimeout(()=>setShowReceipt(true),3000);
+    return ()=>clearTimeout(timer);
+  },[doorStep]);
   const [settlementMessage, setSettlementMessage] = useState('');
   const [dispensingItem, setDispensingItem] = useState<string>('');
   const [placeholderImages, setPlaceholderImages] = useState<PlaceholderImage[]>([]);
@@ -142,7 +144,7 @@ function RetailCartPanel({
     setPaymentState('idle');
     setCountdown(PAYMENT_TIMEOUT_SECONDS);
     setPaymentError(null);
-    setDoorClosed(false);
+    setDoorStep(null);setShowReceipt(false);
     setDispensingItem('');
     setSettlementMessage('');
     setReceiptDismissed(false);
@@ -225,7 +227,7 @@ function RetailCartPanel({
 
     const fridgeItems = cartItems.filter(item => item.useRelay);
     if (allDropsOk && fridgeItems.length) {
-      setDispensingItem(fridgeInstructions('preparing'));
+      setDoorStep('preparing');
       try {
         const response = await fetch(`${base}/fridge/access`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -234,7 +236,7 @@ function RetailCartPanel({
         });
         const started = await response.json();
         if (!response.ok || !started.ok) throw new Error(started.error || 'Ouverture indisponible');
-        setDispensingItem(fridgeInstructions(started.phase));
+        setDoorStep(pendingDoorStep(started.phase));
         const deadline = Date.now() + 240000;
         let complete = false;
         while (Date.now() < deadline) {
@@ -242,7 +244,7 @@ function RetailCartPanel({
           const res = await fetch(`${base}/fridge/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: purchaseIdRef.current }) });
           const status = await res.json();
           if (res.ok && status.ok && status.pending) {
-            setDispensingItem(fridgeInstructions(status.phase));
+            setDoorStep(pendingDoorStep(status.phase));
             continue;
           }
           if (!res.ok || !status.ok || !status.accessCompleted) {
@@ -254,9 +256,10 @@ function RetailCartPanel({
         }
         if (!complete) throw new Error('Fermeture non confirmée');
         delivered.push(...fridgeItems);
-        setDoorClosed(true);
+        setDoorStep('closed');
       } catch (err) {
         allDropsOk = false;
+        setDoorStep('unknown');
         vendError = (vendError || 'Accès au frigo à vérifier.') + ' Veuillez contacter le service client.';
       }
     }
@@ -441,47 +444,6 @@ function RetailCartPanel({
   }, [paymentState, onClearCart, resetPayment]);
 
   useEffect(() => {
-    if (paymentState !== 'success_fridge') return;
-    // Wait for receipt prompt to be dismissed before allowing door-close to clear cart
-    if (!receiptDismissed) return;
-
-    const pollDoor = async () => {
-      try {
-        const res = await fetch(`${getVendApiBase()}/door-status`, {
-          cache: 'no-store',
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.isClosed) {
-            setDoorClosed(true);
-            setTimeout(() => {
-              onClearCart();
-              resetPayment();
-            }, 2000);
-          } else {
-            setDoorClosed(false);
-          }
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    pollDoor();
-    const interval = setInterval(pollDoor, DOOR_POLL_INTERVAL_MS);
-
-    const safetyTimeout = setTimeout(() => {
-      onClearCart();
-      resetPayment();
-    }, 60000);
-
-    return () => {
-      clearInterval(interval);
-      clearTimeout(safetyTimeout);
-    };
-  }, [paymentState, onClearCart, resetPayment, receiptDismissed]);
-
-  useEffect(() => {
     if (paymentState !== 'checking_start') return;
     const requestId = startingRequest.current;
     let active = true;
@@ -628,13 +590,13 @@ function RetailCartPanel({
       {paymentState === 'dispensing' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
           <div className="flex flex-col items-center gap-6 text-white">
-            <Package className="h-24 w-24 animate-pulse text-blue-400" />
-            <p className="text-3xl font-bold">{settlementMessage ? 'Règlement / Payment' : 'Distribution en cours...'}</p>
+            {doorStep ? <FridgeDoorPrompt phase={doorStep}/> : <Package className="h-24 w-24 animate-pulse text-blue-400" />}
+            {(!doorStep||settlementMessage)&&<p className="text-3xl font-bold">{settlementMessage ? 'Règlement / Payment' : 'Distribution en cours...'}</p>}
             {settlementMessage && <p role="status" className="max-w-3xl whitespace-pre-line px-6 text-center text-2xl leading-relaxed">{settlementMessage}</p>}
-            {!settlementMessage && dispensingItem && (
+            {!doorStep && !settlementMessage && dispensingItem && (
               <p role="status" className="px-6 text-center text-2xl font-semibold">{dispensingItem}</p>
             )}
-            <Loader2 className="h-10 w-10 animate-spin text-blue-400 mt-4" />
+            {!doorStep&&<Loader2 className="h-10 w-10 animate-spin text-blue-400 mt-4" />}
           </div>
         </div>
       )}
@@ -648,52 +610,14 @@ function RetailCartPanel({
             </p>
             <p className="text-xl text-white/80">Merci pour votre achat</p>
           </div>
-          <div className="mt-12 flex flex-col items-center gap-4 text-white">
-            <p className="text-2xl font-semibold">
-              {hasRelayItem(cartSnapshotRef.current) ? 'Merci d’avoir refermé le frigo.' : 'Récupérez votre achat au bas de la machine'}
-            </p>
-            {!hasRelayItem(cartSnapshotRef.current) && <ArrowDown className="h-32 w-32 text-green-400 animate-bounce" />}
-          </div>
+          {doorStep==='closed'?<FridgeDoorPrompt phase="closed"/>:<div className="mt-12 flex flex-col items-center gap-4 text-white">
+            <p className="text-2xl font-semibold">Récupérez votre achat au bas de la machine</p>
+            <ArrowDown className="h-32 w-32 text-green-400 animate-bounce" />
+          </div>}
         </div>
       )}
 
-      {paymentState === 'success_fridge' && (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90">
-          <div className="flex flex-col items-center gap-6 text-white">
-            <CheckCircle className="h-24 w-24 text-green-500" />
-            <p className="text-4xl font-bold text-green-400">
-              Transaction réussie !
-            </p>
-            <p className="text-xl text-white/80">Merci pour votre achat</p>
-          </div>
-          <div className="mt-8 flex flex-col items-center gap-4 text-white">
-            <ArrowUp className="h-32 w-32 text-blue-400 animate-bounce" />
-            <p className="text-2xl font-semibold text-center">
-              Récupérez votre achat dans la section du haut
-            </p>
-          </div>
-          <div className="mt-8 flex flex-col items-center gap-3">
-            {doorClosed ? (
-              <div className="flex items-center gap-3 rounded-2xl bg-green-900/60 px-8 py-4 border border-green-500">
-                <DoorClosed className="h-10 w-10 text-green-400" />
-                <p className="text-2xl font-bold text-green-400">
-                  Porte fermée
-                </p>
-              </div>
-            ) : (
-              <div className="flex items-center gap-3 rounded-2xl bg-orange-900/60 px-8 py-4 border border-orange-500 animate-pulse">
-                <DoorOpen className="h-10 w-10 text-orange-400" />
-                <p className="text-2xl font-bold text-orange-400">
-                  Veuillez fermer la porte
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {(paymentState === 'success_normal' || paymentState === 'success_fridge') &&
-        !receiptDismissed && (
+      {paymentState === 'success_normal' && (!doorStep || showReceipt) && !receiptDismissed && (
           <ReceiptPrompt
             vendApiBase={getVendApiBase()}
             sessionId={purchaseIdRef.current}
@@ -704,7 +628,7 @@ function RetailCartPanel({
       {paymentState === 'vend_failed' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90">
           <div className="flex flex-col items-center gap-6 text-white">
-            <XCircle className="h-24 w-24 text-orange-500" />
+            {doorStep==='unknown'||doorStep==='closed'?<FridgeDoorPrompt phase={doorStep}/>:<XCircle className="h-24 w-24 text-orange-500" />}
             <p className="text-3xl font-bold text-orange-400">
               Distribution échouée
             </p>
