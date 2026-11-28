@@ -227,6 +227,7 @@ function RetailCartPanel({
 
     const fridgeItems = cartItems.filter(item => item.useRelay);
     if (allDropsOk && fridgeItems.length) {
+      let failureStep: DoorStep = 'unknown';
       setDoorStep('preparing');
       try {
         const response = await fetch(`${base}/fridge/access`, {
@@ -248,7 +249,7 @@ function RetailCartPanel({
             continue;
           }
           if (!res.ok || !status.ok || !status.accessCompleted) {
-            if (status.doorOpened === false) vendError = 'Le capteur n’a détecté aucune ouverture du frigo.';
+            if (status.doorOpened === false) failureStep = 'unopened';
             if (status.doorOpened === true) vendError = 'Le capteur a détecté l’ouverture du frigo. Vérifiez que la porte est bien refermée.';
             throw new Error(status.error || 'Accès au frigo à vérifier');
           }
@@ -259,7 +260,7 @@ function RetailCartPanel({
         setDoorStep('closed');
       } catch (err) {
         allDropsOk = false;
-        setDoorStep('unknown');
+        setDoorStep(failureStep);
         vendError = (vendError || 'Accès au frigo à vérifier.') + ' Veuillez contacter le service client.';
       }
     }
@@ -590,7 +591,7 @@ function RetailCartPanel({
       {paymentState === 'dispensing' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
           <div className="flex flex-col items-center gap-6 text-white">
-            {doorStep ? <FridgeDoorPrompt phase={doorStep}/> : <Package className="h-24 w-24 animate-pulse text-blue-400" />}
+            {doorStep ? <FridgeDoorPrompt phase={doorStep} items={cartSnapshotRef.current.filter(i => i.useRelay).map(i => ({productId: i.id, name: i.name, qty: i.orderQuantity}))}/> : <Package className="h-24 w-24 animate-pulse text-blue-400" />}
             {(!doorStep||settlementMessage)&&<p className="text-3xl font-bold">{settlementMessage ? 'Règlement / Payment' : 'Distribution en cours...'}</p>}
             {settlementMessage && <p role="status" className="max-w-3xl whitespace-pre-line px-6 text-center text-2xl leading-relaxed">{settlementMessage}</p>}
             {!doorStep && !settlementMessage && dispensingItem && (
@@ -628,7 +629,7 @@ function RetailCartPanel({
       {paymentState === 'vend_failed' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90">
           <div className="flex flex-col items-center gap-6 text-white">
-            {doorStep==='unknown'||doorStep==='closed'?<FridgeDoorPrompt phase={doorStep}/>:<XCircle className="h-24 w-24 text-orange-500" />}
+            {doorStep ? <FridgeDoorPrompt phase={doorStep}/> : <XCircle className="h-24 w-24 text-orange-500" />}
             <p className="text-3xl font-bold text-orange-400">
               Distribution échouée
             </p>
