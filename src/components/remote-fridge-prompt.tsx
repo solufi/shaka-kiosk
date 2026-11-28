@@ -2,6 +2,7 @@
 import {useEffect,useState} from 'react';
 import {doorSteps,type DoorStep} from '@/lib/fridge-instructions';
 import {FridgeDoorPrompt} from './fridge-door-prompt';
+import {SupportContact} from './support-contact';
 
 export function RemoteFridgePrompt(){
   const [phase,setPhase]=useState<DoorStep|null>(null);
@@ -24,5 +25,5 @@ export function RemoteFridgePrompt(){
     return ()=>{active=false;clearTimeout(timer);};
   },[]);
   if(!phase)return null;
-  return <div className="fixed inset-0 z-[110] grid place-items-center bg-slate-950/95 p-3"><FridgeDoorPrompt phase={phase}/></div>;
+  return <div className="fixed inset-0 z-[110] grid place-items-center overflow-y-auto bg-slate-950/95 p-3"><div className="w-full text-center text-white"><FridgeDoorPrompt phase={phase}/>{(phase==='unknown'||phase==='unopened')&&<SupportContact/>}</div></div>;
 }

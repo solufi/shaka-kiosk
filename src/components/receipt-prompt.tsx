@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Mail, X, CheckCircle2, Loader2, Send } from 'lucide-react';
 import { VirtualKeyboard } from './virtual-keyboard';
+import { SupportContact } from './support-contact';
 
 interface ReceiptPromptProps {
   /** Vend API base URL (e.g. http://127.0.0.1:5001) */
@@ -144,6 +145,7 @@ export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, onDo
             <X className="h-20 w-20 text-red-500" />
             <p className="text-2xl font-bold text-red-400">Échec de l'envoi</p>
             {errorMsg && <p className="text-white/70 text-center">{errorMsg}</p>}
+            <p className="text-center"><SupportContact/></p>
             <div className="mt-4 flex gap-3">
               <button
                 type="button"

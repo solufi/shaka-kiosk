@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { PromoInput, type AppliedPromo } from './promo-input';
 import { ReceiptPrompt } from './receipt-prompt';
+import { SupportContact } from './support-contact';
 import {VirtualKeyboard} from './virtual-keyboard';
 import { flushRedemptions } from '@/lib/corporate-queue';
 
@@ -37,6 +38,7 @@ const PAYMENT_TIMEOUT_SECONDS = 120;
 const REDEMPTION_FLUSH_INTERVAL_MS = 60000;
 const PAYMENT_POLL_INTERVAL_MS = 1000;
 const SUCCESS_DISPLAY_MS = 8000;
+const ERROR_DISPLAY_MS = 30000;
 
 function getVendApiBase(): string {
   return '/api/machine';
@@ -66,6 +68,7 @@ type PaymentState =
   | 'dispensing'
   | 'success_normal'
   | 'vend_failed'
+  | 'payment_ended'
   | 'denied'
   | 'timeout';
 
@@ -155,19 +158,18 @@ function RetailCartPanel({
   }, []);
 
   const handlePaymentFailed = useCallback(async () => {
-    if (freeVendRef.current) {resetPayment();return;}
+    if (freeVendRef.current) {setPaymentState('payment_ended');return;}
     try {
       const response = await fetch(`${getVendApiBase()}/stripe/reset`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:purchaseIdRef.current})});
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error('Règlement à vérifier');
     } catch {
-      setPaymentError('Paiement à vérifier avant un nouvel achat. Veuillez contacter le service client.');
+      setPaymentError('Paiement à vérifier avant un nouvel achat.');
       setPaymentState('vend_failed');
       return;
     }
-    onClearCart();
-    resetPayment();
-  }, [onClearCart, resetPayment]);
+    setPaymentState('payment_ended');
+  }, []);
 
   const handlePaymentSuccess = useCallback(async () => {
     if (handledRef.current) return;
@@ -261,7 +263,7 @@ function RetailCartPanel({
       } catch (err) {
         allDropsOk = false;
         setDoorStep(failureStep);
-        vendError = (vendError || 'Accès au frigo à vérifier.') + ' Veuillez contacter le service client.';
+        vendError = vendError || 'Accès au frigo à vérifier.';
       }
     }
 
@@ -275,7 +277,7 @@ function RetailCartPanel({
         setSettlementMessage(refundMessage(settled.session));
       } catch (err) {
         setSettlementMessage('');
-        setPaymentError((fridgeItems.length && vendError ? vendError + ' ' : '') + 'Votre paiement doit être vérifié. Veuillez contacter le service client. / Your payment needs to be checked. Please contact customer service.');
+        setPaymentError((fridgeItems.length && vendError ? vendError + ' ' : '') + 'Votre paiement doit être vérifié. / Your payment needs to be checked.');
         setPaymentState('vend_failed');
         return;
       }
@@ -297,7 +299,7 @@ function RetailCartPanel({
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || 'Annulation non confirmée');
     } catch (e) {
-      setPaymentError('Annulation non confirmée. Veuillez contacter le service client.');
+      setPaymentError('Annulation non confirmée.');
       setPaymentState('vend_failed');
       return;
     }
@@ -435,14 +437,16 @@ function RetailCartPanel({
     return () => clearTimeout(timer);
   }, [paymentState, onClearCart, resetPayment, receiptDismissed]);
 
-  useEffect(() => {
-    if (paymentState !== 'vend_failed') return;
-    const timer = setTimeout(() => {
-      onClearCart();
-      resetPayment();
-    }, 6000);
-    return () => clearTimeout(timer);
+  const closeErrorNotice = useCallback(() => {
+    if (paymentState === 'vend_failed' || !freeVendRef.current) onClearCart();
+    resetPayment();
   }, [paymentState, onClearCart, resetPayment]);
+
+  useEffect(() => {
+    if (paymentState !== 'vend_failed' && paymentState !== 'payment_ended') return;
+    const timer = setTimeout(closeErrorNotice, ERROR_DISPLAY_MS);
+    return () => clearTimeout(timer);
+  }, [paymentState, closeErrorNotice]);
 
   useEffect(() => {
     if (paymentState !== 'checking_start') return;
@@ -509,7 +513,7 @@ function RetailCartPanel({
         const session = data.session;
         if (!active || !response.ok || !session || session.session_id !== purchaseIdRef.current) return;
         if (session.recovery_required || session.settlement_complete || session.settlement_target != null) {
-          setPaymentError('Paiement à vérifier. Veuillez contacter le service client.');
+          setPaymentError('Paiement à vérifier.');
           setPaymentState('vend_failed');
         } else if (['authorized', 'captured'].includes(session.payment_result)) {
           setPaymentState('approved');
@@ -534,13 +538,18 @@ function RetailCartPanel({
   useEffect(() => {
     if (paymentState === 'approved') {
       handlePaymentSuccess();
-    } else if (paymentState === 'denied' || paymentState === 'timeout') {
+    }
+  }, [paymentState, handlePaymentSuccess]);
+
+  useEffect(() => {
+    if (paymentState === 'denied' || paymentState === 'timeout') {
       const timer = setTimeout(() => {
+        if (paymentState === 'timeout') setPaymentError('Délai expiré. / Payment timed out.');
         handlePaymentFailed();
       }, 3000);
       return () => clearTimeout(timer);
     }
-  }, [paymentState, handlePaymentSuccess, handlePaymentFailed]);
+  }, [paymentState, handlePaymentFailed]);
 
   return (
     <>
@@ -553,7 +562,8 @@ function RetailCartPanel({
               {paymentState === 'checking_start' ? 'Vérification auprès du terminal…' : freeVendRef.current ? 'Vérification de la commande gratuite…' : 'Initialisation du paiement…'}
             </p>
             {paymentState === 'checking_start' && <p role="status" className="max-w-lg text-center text-xl">
-              Suivez les instructions du lecteur. Si l’attente se prolonge, contactez le service client avant de recommencer.
+              Suivez les instructions du lecteur. Si l’attente se prolonge, écrivez-nous avant de recommencer.
+              <SupportContact/>
             </p>}
           </div>
         </div>
@@ -627,8 +637,8 @@ function RetailCartPanel({
         )}
 
       {paymentState === 'vend_failed' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90">
-          <div className="flex flex-col items-center gap-6 text-white">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/90">
+          <div className="mx-auto flex min-h-full max-w-4xl flex-col items-center justify-center gap-3 p-4 text-center text-white">
             {doorStep ? <FridgeDoorPrompt phase={doorStep}/> : <XCircle className="h-24 w-24 text-orange-500" />}
             <p className="text-3xl font-bold text-orange-400">
               Distribution échouée
@@ -643,16 +653,15 @@ function RetailCartPanel({
                 {settlementMessage || (freeVendRef.current?'Aucun paiement n’a été effectué.':'Le statut de votre paiement sera vérifié')}
               </p>
             </div>
-            <p className="text-lg text-white/60 mt-2">
-              Retour à l&​apos;accueil...
-            </p>
+            <SupportContact/>
+            <Button variant="secondary" onClick={closeErrorNotice}>Fermer / Close</Button>
           </div>
         </div>
       )}
 
-      {(paymentState === 'denied' || paymentState === 'timeout') && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
-          <div className="flex flex-col items-center gap-6 text-white">
+      {(paymentState === 'denied' || paymentState === 'timeout' || paymentState === 'payment_ended') && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/90">
+          <div className="mx-auto flex min-h-full max-w-4xl flex-col items-center justify-center gap-3 p-4 text-center text-white">
             <XCircle className="h-24 w-24 text-red-500" />
             <p className="text-3xl font-bold text-red-500">
               {paymentState === 'timeout'
@@ -664,8 +673,9 @@ function RetailCartPanel({
             )}
             <p className="text-xl text-white/70">
               {freeVendRef.current && <span className="block">Aucun paiement n’a été effectué.</span>}
-              Retour à l&​apos;accueil...
             </p>
+            <SupportContact/>
+            {paymentState === 'payment_ended' && <Button variant="secondary" onClick={closeErrorNotice}>Fermer / Close</Button>}
           </div>
         </div>
       )}
@@ -752,7 +762,7 @@ function RetailCartPanel({
           <>
             <Separator />
             <CardFooter className="flex flex-col gap-3 p-4">
-              {paymentState==='idle' && paymentError && <p role="alert" className="w-full text-sm text-destructive">{paymentError}</p>}
+              {paymentState==='idle' && paymentError && <p role="alert" className="w-full text-sm text-destructive">{paymentError}<SupportContact/></p>}
               {!funded&&<PromoInput
                 machineId={MACHINE_ID}
                 applied={appliedPromo}
@@ -760,7 +770,7 @@ function RetailCartPanel({
                 onRemove={() => setAppliedPromo(null)}
                 disabled={paymentState !== 'idle' || testMode.active}
               />}
-              {funded&&<div className="w-full space-y-2 text-sm"><p>Valeur portée à la facture de l’entreprise : ${subtotal.toFixed(2)}</p>{funding?.available===false&&<p role="alert" className="text-amber-600">Prise en charge suspendue. Veuillez contacter votre responsable.</p>}{needsNumber?<p>Votre numéro d’employé sera demandé à la confirmation.</p>:<p>Prise suivie sans identification individuelle.</p>}</div>}
+              {funded&&<div className="w-full space-y-2 text-sm"><p>Valeur portée à la facture de l’entreprise : ${subtotal.toFixed(2)}</p>{funding?.available===false&&<p role="alert" className="text-amber-600">Prise en charge suspendue. Veuillez contacter votre responsable.<SupportContact/></p>}{needsNumber?<p>Votre numéro d’employé sera demandé à la confirmation.</p>:<p>Prise suivie sans identification individuelle.</p>}</div>}
               {amounts.depositCents>0&&<div className="w-full space-y-1 text-sm"><div className="flex justify-between"><span>Articles</span><span>${(amounts.goodsSubtotalCents/100).toFixed(2)}</span></div><div className="flex justify-between"><span>Consigne (non taxable)</span><span>${(amounts.depositCents/100).toFixed(2)}</span></div></div>}
               {appliedPromo && !funded && (
                 <div className="flex w-full flex-col gap-1 text-sm">
@@ -805,6 +815,6 @@ export function CartPanel(props:CartPanelProps){
  const load=useCallback(async()=>{try{const response=await fetch('/api/machine/employee/config',{cache:'no-store'}),d=await response.json();if(!response.ok||!d.ok)throw Error(d.error||'Configuration indisponible');if(!busy.current){setConfig(d);setError('');}}catch(e){if(!busy.current)setError((e as Error).message);}},[]);
  useEffect(()=>{void load();const timer=setInterval(()=>{if(!busy.current)void load();},30000);return()=>clearInterval(timer);},[load,hasItems]);
  if(testMode.active)return <RetailCartPanel {...props}/>;
- if(!config||error)return <div className="rounded-xl border p-5"><p>{error||'Chargement de la machine…'}</p>{error&&<button className="mt-4 underline" onClick={()=>void load()}>Réessayer</button>}</div>;
+ if(!config||error)return <div className="rounded-xl border p-5"><p>{error||'Chargement de la machine…'}</p>{error&&<><SupportContact/><button className="mt-4 underline" onClick={()=>void load()}>Réessayer</button></>}</div>;
  return config.enabled?<EmployeeCartPanel {...props} config={config}/>:<RetailCartPanel {...props} funding={config.funding} onBusyChange={onBusyChange}/>;
 }

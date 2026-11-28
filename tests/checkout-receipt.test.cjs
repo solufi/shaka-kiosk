@@ -7,6 +7,19 @@ const text=node=>typeof node==='string'||typeof node==='number'?String(node):Arr
 const icons=new Proxy({},{get:()=>wrapper('svg')});
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
+function checkoutLoader(fetch, timers={}) {
+ return loader(root,{}, {
+  'next/image':{default:wrapper('img')}, 'lucide-react':icons,
+  '@/components/ui/button':{Button:wrapper('button')},
+  '@/components/ui/card':Object.fromEntries(['Card','CardContent','CardFooter','CardHeader','CardTitle'].map(n=>[n,wrapper('div')])),
+  '@/components/ui/separator':{Separator:wrapper('hr')},
+  './employee-cart-panel':{EmployeeCartPanel:()=>null},
+  './promo-input':{PromoInput:()=>null},
+  './virtual-keyboard':{VirtualKeyboard:({value,onChange})=>React.createElement('input',{value,onChange:e=>onChange(e.target.value)})},
+  '@/lib/corporate-queue':{flushRedemptions:async()=>{},enqueueRedemption:()=>{throw Error('No corporate code used');}},
+ },{fetch,...timers});
+}
+
 test('zero-price fridge checkout retains its purchase identity through closing and emailing the receipt',async t=>{
  const calls=[];let clears=0, polls=0;
  const reply=body=>({ok:true,status:200,json:async()=>body});
@@ -24,16 +37,7 @@ test('zero-price fridge checkout retains its purchase identity through closing a
   if(url.endsWith('/receipt/send'))return reply({ok:true});
   throw Error('Unexpected request: '+url);
  };
- const x=loader(root,{}, {
-  'next/image':{default:wrapper('img')}, 'lucide-react':icons,
-  '@/components/ui/button':{Button:wrapper('button')},
-  '@/components/ui/card':Object.fromEntries(['Card','CardContent','CardFooter','CardHeader','CardTitle'].map(n=>[n,wrapper('div')])),
-  '@/components/ui/separator':{Separator:wrapper('hr')},
-  './employee-cart-panel':{EmployeeCartPanel:()=>null},
-  './promo-input':{PromoInput:()=>null},
-  './virtual-keyboard':{VirtualKeyboard:({value,onChange})=>React.createElement('input',{value,onChange:e=>onChange(e.target.value)})},
-  '@/lib/corporate-queue':{flushRedemptions:async()=>{},enqueueRedemption:()=>{throw Error('No corporate code used');}},
- },{fetch});
+ const x=checkoutLoader(fetch);
  const {CartPanel}=x.load('src/components/cart-panel.tsx');
  const {ReceiptPrompt}=x.load('src/components/receipt-prompt.tsx');
  let tree;
@@ -73,6 +77,7 @@ test('zero-price fridge checkout retains its purchase identity through closing a
  await Renderer.act(async()=>{await button('Envoyer le reçu').props.onClick();});
  assert.deepEqual(calls.find(c=>c.url.endsWith('/receipt/send')).body,{email:'client@example.invalid',sessionId:'free-fridge-123'});
  assert.ok(JSON.stringify(tree.toJSON()).includes('Demande de reçu enregistrée'));
+ assert.doesNotMatch(JSON.stringify(tree.toJSON()),/info@shakadistribution\.ca/);
 });
 
 test('a door with no detected opening does not show pickup instructions or claim closure',()=>{
@@ -95,6 +100,59 @@ test('an HTTP failure never displays receipt sent even if the body says ok',asyn
  await Renderer.act(async()=>{button('Oui, par courriel').props.onClick();});
  await Renderer.act(async()=>{tree.root.findByType('input').props.onChange({target:{value:'client@example.invalid'}});});
  await Renderer.act(async()=>{await button('Envoyer le reçu').props.onClick();});
- assert.ok(JSON.stringify(tree.toJSON()).includes('SMTP indisponible'));
+ const result=JSON.stringify(tree.toJSON());
+ assert.match(result,/SMTP indisponible/);
+ assert.match(result,/info@shakadistribution\.ca/);
+ assert.match(result,/Need help/);
  assert.ok(!JSON.stringify(tree.toJSON()).includes('Demande de reçu enregistrée'));
 });
+
+for (const scenario of ['card declined', 'free item not delivered']) {
+ test(`support remains readable after ${scenario} without holding the card reader`,async t=>{
+  const paid=scenario==='card declined';
+  const requests=[],timers=new Map();
+  const fetch=async(url,options={})=>{
+   requests.push(url);
+   let body;
+   if(url.endsWith('/employee/config'))body={ok:true,enabled:false};
+   else if(url.endsWith('/placeholder-images'))body=[];
+   else if(url.endsWith('/stripe/pay'))body={ok:false,startDeclined:true,error:'Carte refusée'};
+   else if(url.endsWith('/stripe/reset'))body={ok:true};
+   else if(url.endsWith('/purchase/free'))body={ok:true,sessionId:'free-test'};
+   else if(url.endsWith('/vend'))body={ok:true,dropDetected:false};
+   else throw Error('Unexpected request: '+url);
+   return {ok:body.ok!==false,status:body.ok===false?400:200,json:async()=>body};
+  };
+  const x=checkoutLoader(fetch,{
+   setTimeout(fn,ms){const id=Symbol();timers.set(id,{fn,ms});return id;},
+   clearTimeout(id){timers.delete(id);},
+  });
+  const {CartPanel}=x.load('src/components/cart-panel.tsx');
+  let clears=0,tree;
+  await Renderer.act(async()=>{tree=Renderer.create(React.createElement(CartPanel,{
+   cartItems:[{id:'p',name:'Collation',quantity:3,orderQuantity:1,location:'31',price:paid?2:0}],
+   onUpdateQuantity(){},onRemoveItem(){},onPurchase(){},onClearCart(){clears++;},
+  }));});
+  t.after(()=>Renderer.act(()=>tree.unmount()));
+  const button=label=>tree.root.findAllByType('button').find(n=>text(n).includes(label));
+  const message=()=>JSON.stringify(tree.toJSON());
+  assert.doesNotMatch(message(),/info@shakadistribution\.ca/);
+  await Renderer.act(async()=>{await button(paid?'Passer au paiement':'Valider la commande gratuite').props.onClick();});
+  assert.match(message(),/info@shakadistribution\.ca/);
+  assert.match(message(),paid?/Carte refusée/:/Produit non détecté/);
+  if(paid){
+   assert.equal(button('Fermer / Close'),undefined);
+   const reset=[...timers.values()].find(t=>t.ms===3000);
+   assert.ok(reset);
+   await Renderer.act(async()=>{reset.fn();});
+   assert.equal(requests.filter(u=>u.endsWith('/stripe/reset')).length,1);
+  } else assert.ok(!requests.some(u=>u.includes('/stripe/')));
+  assert.match(message(),/info@shakadistribution\.ca/);
+  assert.equal(clears,0);
+  const notice=[...timers.values()].find(t=>t.ms===30000);
+  assert.ok(notice);
+  await Renderer.act(async()=>{if(paid)button('Fermer / Close').props.onClick();else notice.fn();});
+  assert.equal(clears,1);
+  assert.doesNotMatch(message(),/info@shakadistribution\.ca/);
+ });
+}

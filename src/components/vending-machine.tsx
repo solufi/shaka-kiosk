@@ -1,5 +1,6 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { SupportContact } from './support-contact';
 import type { Product, CartItem } from '@/lib/types';
 import { ProductCard } from '@/components/product-card';
 import { PlaceHolderImages } from "@/lib/placeholder-images";
@@ -40,6 +41,7 @@ export function VendingMachine() {
 
   const [products, setProducts] = useState<Product[] | null>(null);
   const [productsLoading, setProductsLoading] = useState(true);
+  const [catalogUnavailable, setCatalogUnavailable] = useState(false);
   const [employeeConfig,setEmployeeConfig]=useState<any>(null);
   useEffect(()=>{let active=true;const load=()=>fetch('/api/machine/employee/config',{cache:'no-store'}).then(r=>r.json()).then(d=>{if(active&&d.ok)setEmployeeConfig(d);}).catch(()=>{});void load();const timer=setInterval(load,30000);return()=>{active=false;clearInterval(timer);};},[]);
 
@@ -64,6 +66,7 @@ export function VendingMachine() {
         if (res.ok && json?.ok && Array.isArray(json.data)) {
           setVerifiedProducts(json.data);
           setProducts(json.data);
+          setCatalogUnavailable(false);
           safeStorageSet(OFFLINE_PRODUCTS_LS_KEY, JSON.stringify(json.data));
           setProductsLoading(false);
           return;
@@ -76,7 +79,7 @@ export function VendingMachine() {
       }
     }
 
-    if (sequence===inventoryRequest.current) {setVerifiedProducts([]);setProductsLoading(false);}
+    if (sequence===inventoryRequest.current) {setCatalogUnavailable(true);setVerifiedProducts([]);setProductsLoading(false);}
   };
 
 
@@ -192,9 +195,9 @@ export function VendingMachine() {
     setCartItems((prevCart) => prevCart.filter((item) => item.id !== productId));
   };
 
-  const handleClearCart = () => {
+  const handleClearCart = useCallback(() => {
     setCartItems([]);
-  };
+  }, []);
 
   const handlePurchase = async () => {
     handleInteraction();
@@ -299,7 +302,10 @@ export function VendingMachine() {
           isCartVisible ? 'lg:col-span-2' : 'lg:col-span-3'
         )}
       >
-        <ProductBrowser products={displayedProducts} layout={display} renderProduct={(product,index,compact)=>(
+        {catalogUnavailable && !displayedProducts.length ? <p role="alert" className="rounded-xl border p-6 text-center text-xl">
+          Le catalogue est temporairement indisponible. / The catalog is temporarily unavailable.
+          <SupportContact/>
+        </p> : <ProductBrowser products={displayedProducts} layout={display} renderProduct={(product,index,compact)=>(
             <ProductCard
               placeholderImages={PlaceHolderImages}
               key={product.id}
@@ -313,7 +319,7 @@ export function VendingMachine() {
               isFirst={index === 0}
               isLast={displayedProducts.length - 1 === index}
             />
-        )}/>
+        )}/>}
 
       </div>
 

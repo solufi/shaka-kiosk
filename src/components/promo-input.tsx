@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Tag, Check, X, Loader2 } from 'lucide-react';
 import { VirtualKeyboard } from './virtual-keyboard';
+import { SupportContact } from './support-contact';
 
 const FLEET_URL =
   process.env.NEXT_PUBLIC_FLEET_URL || 'https://fleet.shakadistribution.ca';
@@ -169,7 +170,7 @@ export function PromoInput({
             </p>
           </div>
           {error && (
-            <p className="text-center text-red-400 font-medium">{error}</p>
+            <p role="alert" className="text-center text-red-400 font-medium">{error}<SupportContact/></p>
           )}
           <VirtualKeyboard value={code} onChange={(v) => setCode(v.toUpperCase())} uppercase />
           <button
