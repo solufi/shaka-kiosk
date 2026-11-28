@@ -15,7 +15,7 @@ test('zero-price fridge checkout retains its purchase identity through closing a
   if(url.endsWith('/employee/config'))return reply({ok:true,enabled:false});
   if(url==='/api/placeholder-images')return reply([]);
   if(url.endsWith('/purchase/free'))return reply({ok:true,sessionId:'free-fridge-123'});
-  if(url.endsWith('/fridge/access'))return reply({ok:true,pending:true});
+  if(url.endsWith('/fridge/access'))return reply({ok:true,pending:true,phase:'preparing'});
   if(url.endsWith('/fridge/status')){
    polls++;
    return reply(polls<=2 ? {ok:true,pending:true,phase:polls===1?'awaiting_open':'awaiting_close'} : {ok:true,accessCompleted:true});
@@ -49,6 +49,7 @@ test('zero-price fridge checkout retains its purchase identity through closing a
   await Renderer.act(async()=>{await delay(100);});
   for(const p of tree.root.findAllByProps({role:'status'}))prompts.add(text(p));
  }
+ assert.ok(prompts.has('Placez la main sur la poignée du frigo du haut. Tirez dès le déclic.'));
  assert.ok(prompts.has('Ouvrez la porte du frigo et prenez vos articles.'));
  assert.ok(prompts.has('Refermez la porte du frigo pour terminer.'));
  assert.equal(calls.filter(c=>c.url.endsWith('/fridge/access')).length,1);

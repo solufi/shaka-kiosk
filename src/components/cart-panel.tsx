@@ -225,7 +225,7 @@ function RetailCartPanel({
 
     const fridgeItems = cartItems.filter(item => item.useRelay);
     if (allDropsOk && fridgeItems.length) {
-      setDispensingItem(fridgeInstructions('unlocking'));
+      setDispensingItem(fridgeInstructions('preparing'));
       try {
         const response = await fetch(`${base}/fridge/access`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -245,7 +245,11 @@ function RetailCartPanel({
             setDispensingItem(fridgeInstructions(status.phase));
             continue;
           }
-          if (!res.ok || !status.ok || !status.accessCompleted) throw new Error(status.error || 'Fermeture à vérifier');
+          if (!res.ok || !status.ok || !status.accessCompleted) {
+            if (status.doorOpened === false) vendError = 'Le capteur n’a détecté aucune ouverture du frigo.';
+            if (status.doorOpened === true) vendError = 'Le capteur a détecté l’ouverture du frigo. Vérifiez que la porte est bien refermée.';
+            throw new Error(status.error || 'Accès au frigo à vérifier');
+          }
           complete = true; break;
         }
         if (!complete) throw new Error('Fermeture non confirmée');
@@ -253,7 +257,7 @@ function RetailCartPanel({
         setDoorClosed(true);
       } catch (err) {
         allDropsOk = false;
-        vendError = 'Accès au frigo à vérifier. Veuillez contacter le service client.';
+        vendError = (vendError || 'Accès au frigo à vérifier.') + ' Veuillez contacter le service client.';
       }
     }
 
@@ -267,7 +271,7 @@ function RetailCartPanel({
         setSettlementMessage(refundMessage(settled.session));
       } catch (err) {
         setSettlementMessage('');
-        setPaymentError('Votre paiement doit être vérifié. Veuillez contacter le service client. / Your payment needs to be checked. Please contact customer service.');
+        setPaymentError((fridgeItems.length && vendError ? vendError + ' ' : '') + 'Votre paiement doit être vérifié. Veuillez contacter le service client. / Your payment needs to be checked. Please contact customer service.');
         setPaymentState('vend_failed');
         return;
       }
@@ -598,6 +602,7 @@ function RetailCartPanel({
             <ReaderArrow aria-hidden="true" className="h-32 w-32 animate-pulse" />
             <p className="text-3xl font-bold">Présentez votre carte</p>
             <p className="text-xl">{readerLocation ? `au lecteur de paiement sur ${readerLocation}` : 'au terminal de paiement'}</p>
+            {hasRelayItem(cartItems) && <p className="max-w-xl text-center text-xl">Après le paiement, revenez à la poignée du frigo du haut sur cette machine.</p>}
             <div className="mt-4 flex items-center gap-3">
               <Loader2 className="h-8 w-8 animate-spin" />
               <span className="text-4xl font-mono font-bold">
