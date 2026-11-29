@@ -42,9 +42,19 @@ export function EmployeeCartPanel({cartItems,onRemoveItem,onUpdateQuantity,onCle
    if(!alive.current||cancelled.current)return;
    setStage('dispensing');setMessage('Distribution en cours.');
    let stopped=false;
-   for(const item of quote.items.filter(i=>!i.useRelay)){for(let n=0;n<item.qty;n++){setMessage(`Distribution : ${item.name} (${n+1}/${item.qty})`);const d=await call('vend',{sessionId:quote.id,commandId:`${quote.id}:${item.productId}:${n}`,productId:item.productId,location:item.location,free:start.free});if(d.uncertain)throw Error('Distribution non confirmée : ne relancez pas le retrait.');if(d.dropDetected!==true){stopped=true;break;}}if(stopped)break;}
+   for (const item of quote.items.filter(i=>!i.useRelay)) {
+    for (let n=0;n<item.qty;n++) {
+     setMessage(`Distribution : ${item.name} (${n+1}/${item.qty})`);
+     const result=await call('vend',{sessionId:quote.id,commandId:`${quote.id}:${item.productId}:${n}`,
+      productId:item.productId,location:item.location,free:start.free});
+     if (result.uncertain || result.notStarted || typeof result.dropDetected!=='boolean')
+      throw Error('Distribution non confirmée : ne relancez pas le retrait.');
+     if (!result.dropDetected) { stopped=true; break; }
+    }
+    if (stopped) break;
+   }
    const fridge=quote.items.filter(i=>i.useRelay);
-   if (fridge.length && !stopped) {
+   if (fridge.length) {
     setMessage('');setDoorStep('preparing');
     const access = await call('fridge/access', {
      sessionId: quote.id, paid: !start.free, items: fridge.map(i => ({productId:i.productId,qty:i.qty})),

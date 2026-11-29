@@ -182,6 +182,7 @@ function RetailCartPanel({
     setPaymentState('dispensing');
 
     let allDropsOk = true;
+    let safeToOpenFridge = true;
     let vendError = '';
 
     const delivered: typeof cartItems = [];
@@ -212,12 +213,14 @@ function RetailCartPanel({
             deliveredQuantity++;
           } else {
             allDropsOk = false;
+            safeToOpenFridge = result.dropDetected === false && !result.uncertain && !result.notStarted;
             vendError = result.dropDetected === false
               ? `Produit non détecté : ${item.name}. ${freeVendRef.current ? 'Aucun paiement effectué.' : 'Le paiement sera vérifié.'}`
               : `Erreur distributeur: ${item.name}`;
           }
         } catch (err) {
           allDropsOk = false;
+          safeToOpenFridge = false;
           vendError = `Erreur de communication: ${item.name}`;
         }
 
@@ -228,7 +231,7 @@ function RetailCartPanel({
     }
 
     const fridgeItems = cartItems.filter(item => item.useRelay);
-    if (allDropsOk && fridgeItems.length) {
+    if (safeToOpenFridge && fridgeItems.length) {
       let failureStep: DoorStep = 'unknown';
       setDoorStep('preparing');
       try {

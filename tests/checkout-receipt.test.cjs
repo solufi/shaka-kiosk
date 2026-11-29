@@ -80,6 +80,30 @@ test('zero-price fridge checkout retains its purchase identity through closing a
  assert.doesNotMatch(JSON.stringify(tree.toJSON()),/info@shakadistribution\.ca/);
 });
 
+for(const uncertain of [false,true]){
+ test('mixed basket after spiral failure, uncertain='+uncertain,async t=>{
+  const paths=[];
+  const fetch=async(url)=>{
+   paths.push(url);
+   const body=url.endsWith('/employee/config')?{ok:true,enabled:false}:url.endsWith('/purchase/free')?{ok:true,sessionId:'mixed-test'}:
+    url.endsWith('/vend')?{ok:false,dropDetected:false,uncertain}:url.endsWith('/fridge/access')?{ok:true,pending:true}:
+    url.endsWith('/fridge/status')?{ok:true,accessCompleted:true}:[];
+   return {ok:true,status:200,json:async()=>body};
+  };
+  const {CartPanel}=checkoutLoader(fetch).load('src/components/cart-panel.tsx');
+  let tree;
+  await Renderer.act(async()=>{tree=Renderer.create(React.createElement(CartPanel,{cartItems:[
+   {id:'juice',name:'Oasis',price:0,quantity:5,orderQuantity:1,useRelay:true},
+   {id:'coil',name:'Gomme',price:0,quantity:5,orderQuantity:1,location:'10'}],
+   onUpdateQuantity(){},onRemoveItem(){},onPurchase(){},onClearCart(){}}));});
+  t.after(()=>Renderer.act(()=>tree.unmount()));
+  await Renderer.act(async()=>{await tree.root.findAllByType('button').find(n=>text(n).includes('Valider la commande gratuite')).props.onClick();});
+  await Renderer.act(async()=>{await delay(1300);});
+  assert.equal(paths.filter(p=>p.endsWith('/vend')).length,1);
+  assert.equal(paths.filter(p=>p.endsWith('/fridge/access')).length,uncertain?0:1);
+  assert.equal(paths.filter(p=>p.endsWith('/fridge/status')).length,uncertain?0:1);
+ });
+}
 test('a door with no detected opening does not show pickup instructions or claim closure',()=>{
  const {FridgeDoorPrompt}=loader(root,{}, {'lucide-react':icons}).load('src/components/fridge-door-prompt.tsx');
  const tree=Renderer.create(React.createElement(FridgeDoorPrompt,{phase:'unopened',items:[{productId:'test',name:'Pringles',qty:1}]}));
