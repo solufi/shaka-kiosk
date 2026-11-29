@@ -1,4 +1,5 @@
 'use client';
+import {QRCodeSVG} from 'qrcode.react';
 import { refundMessage, settlePayment } from '@/lib/payment-settlement';
 import {fridgeAccessTimeoutMs,pendingDoorStep,type DoorStep} from '@/lib/fridge-instructions';
 import {FridgeDoorPrompt} from './fridge-door-prompt';
@@ -73,7 +74,7 @@ type PaymentState =
   | 'denied'
   | 'timeout';
 
-type FundingConfig={enabled:boolean;available?:boolean;identification?:'none'|'employee-number';companyName?:string};
+type FundingConfig={enabled:boolean;available?:boolean;identification?:'none'|'employee-number';companyName?:string;onlineCheckout?:boolean;corporateCodes?:boolean;readerOnline?:boolean};
 function RetailCartPanel({
   cartItems,
   onUpdateQuantity,
@@ -91,6 +92,11 @@ function RetailCartPanel({
   const amounts=cartPricing(cartItems,testMode.active?null:appliedPromo,funded);
   const subtotal=amounts.subtotalCents/100,discount=amounts.discountCents/100,total=amounts.totalCents/100,discountCents=amounts.discountCents;
 
+  const [chooseMethod,setChooseMethod]=useState(false);
+  const [channel,setChannel]=useState<'qr'|'terminal'>('terminal');
+  const [qrUrl,setQrUrl]=useState('');
+  const qrRequest=useRef('');
+  const cancelRequested=useRef(false);
   const [paymentState, setPaymentState] = useState<PaymentState>('idle');
   useEffect(()=>{onBusyChange?.(paymentState!=='idle');return()=>onBusyChange?.(false);},[paymentState,onBusyChange]);
   useEffect(()=>{if(!cartItems.length||!needsNumber){setEmployeeNumber('');setNumberOpen(false);}},[cartItems.length,needsNumber]);
@@ -146,6 +152,7 @@ function RetailCartPanel({
   const resetPayment = useCallback(() => {
     startingRequest.current = '';
     startingPayment.current = false;
+    setChooseMethod(false);setQrUrl('');qrRequest.current='';cancelRequested.current=false;
     setPaymentState('idle');
     setSupportSession(undefined);
     setCountdown(PAYMENT_TIMEOUT_SECONDS);
@@ -299,6 +306,8 @@ function RetailCartPanel({
   }, [onPurchase, cartItems, appliedPromo, subtotal]);
 
   const cancelPayment = useCallback(async () => {
+    if(cancelRequested.current)return;
+    cancelRequested.current=true;
     try {
       const base = getVendApiBase();
       const response = await fetch(`${base}/stripe/cancel`, { method: 'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:purchaseIdRef.current}) });
@@ -313,7 +322,7 @@ function RetailCartPanel({
     setPaymentState('denied');
   }, []);
 
-  const startPayment = async (confirmedNumber?:string) => {
+  const startPayment = async (confirmedNumber?:string, method:'terminal'|'qr'='terminal') => {
     if (!cartItems.length || paymentState!=='idle' || (confirmedNumber && !needsNumber)) return;
     if (testMode.active) {setTestCart([...cartItems]);return;}
     const earlyFailure=(reason:'unrouted'|'funding'|'promo')=>{
@@ -329,6 +338,7 @@ function RetailCartPanel({
     if(needsNumber&&!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(confirmedNumber||'')){setNumberOpen(true);return;}
     if (startingPayment.current) return;
     startingPayment.current = true;
+    setChannel(method);setQrUrl('');setChooseMethod(false);cancelRequested.current=false;
     const requestId = crypto.randomUUID();
     setSupportSession('attempt-'+requestId);
     freeVendRef.current = total <= 0;
@@ -375,6 +385,7 @@ function RetailCartPanel({
     freeVendRef.current = false;
 
     startingRequest.current = requestId;
+    qrRequest.current=method==='qr'?requestId:'';
     const slowStart = setTimeout(() => {
       if (startingRequest.current === requestId) setPaymentState('checking_start');
     }, 4000);
@@ -395,6 +406,7 @@ function RetailCartPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           items,
+          ...(method==='qr'?{paymentChannel:'qr'}:{}),
           checkoutRequestId: requestId,
           machineId: MACHINE_ID,
           discountCents: discountCents > 0 ? discountCents : undefined,
@@ -409,6 +421,7 @@ function RetailCartPanel({
       if (res.status === 503 && data.ok === false && data.error === 'Machine in maintenance') {
         startingRequest.current = '';
         setPaymentError('Mise à jour de la machine en cours. Aucun paiement lancé. Votre panier est conservé.');
+        startingPayment.current=false;
         setPaymentState('idle');
         return;
       }
@@ -416,6 +429,7 @@ function RetailCartPanel({
       if (data.readerUnavailable) {
         startingRequest.current = '';
         setPaymentError(data.error || 'Terminal occupé. Réessayez dans un instant.');
+        startingPayment.current=false;
         setPaymentState('idle');
         return;
       }
@@ -530,7 +544,10 @@ function RetailCartPanel({
         const data = await response.json();
         const session = data.session;
         if (!active || !response.ok || !session || session.session_id !== purchaseIdRef.current) return;
-        if (session.recovery_required || session.settlement_complete || session.settlement_target != null) {
+        if(cancelRequested.current)return;
+        if(channel==='qr' && ['denied','cancelled','timeout'].includes(session.payment_result) && session.settlement_complete){
+          setPaymentError(session.error || 'Ce code QR a expiré.');setPaymentState('denied');
+        } else if (session.recovery_required || session.settlement_complete || session.settlement_target != null) {
           setPaymentError('Paiement à vérifier.');
           setPaymentState('vend_failed');
         } else if (['authorized', 'captured'].includes(session.payment_result)) {
@@ -538,6 +555,10 @@ function RetailCartPanel({
         } else if (['denied', 'cancelled', 'timeout'].includes(session.payment_result) || data.state === 'error') {
           setPaymentError(session.error || 'Paiement refusé');
           setPaymentState('denied');
+        } else if(channel==='qr' && !qrUrl && data.state==='waiting_payment'){
+          const response=await fetch(`${getVendApiBase()}/stripe/qr-link`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:session.session_id,checkoutRequestId:qrRequest.current})});
+          const link=await response.json();
+          if(active && !cancelRequested.current && typeof link.url==='string' && link.url.startsWith('https://checkout.stripe.com/'))setQrUrl(link.url);
         }
       } catch {
         // Keep waiting for the status of this purchase.
@@ -551,7 +572,7 @@ function RetailCartPanel({
       clearInterval(countdownInterval);
       clearInterval(pollInterval);
     };
-  }, [paymentState]);
+  }, [paymentState,channel,qrUrl]);
 
   useEffect(() => {
     if (paymentState === 'approved') {
@@ -571,13 +592,25 @@ function RetailCartPanel({
 
   return (
     <>
+      {chooseMethod && paymentState==='idle' && cartItems.length>0 && <div role="dialog" aria-modal="true" aria-label="Mode de paiement" className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4">
+        <div className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 text-slate-950">
+          <h2 className="text-3xl font-bold">Comment voulez-vous payer ?</h2>
+          <p className="text-xl">Solde à payer · {total.toFixed(2).replace('.',',')} $</p>
+          <Button size="lg" className="w-full" disabled={funding?.readerOnline===false} onClick={()=>startPayment(undefined,'terminal')}>
+            {funding?.readerOnline===false?'Terminal hors ligne':'Carte ou sans contact au terminal'}
+          </Button>
+          {funding?.onlineCheckout&&<Button size="lg" className="w-full" disabled={amounts.totalCents<50} onClick={()=>startPayment(undefined,'qr')}>{amounts.totalCents<50?'Code QR · minimum 0,50 $':'Payer sur mon téléphone · code QR'}</Button>}
+          {funding?.corporateCodes&&!appliedPromo&&<PromoInput corporateOnly machineId={MACHINE_ID} applied={null} onApply={value=>{setAppliedPromo(value);setChooseMethod(false);}} onRemove={()=>{}}/>}
+          <Button variant="outline" className="w-full" onClick={()=>setChooseMethod(false)}>Retour au panier</Button>
+        </div>
+      </div>}
       {testCart && <SimulatedCheckout items={testCart} onDone={()=>{setTestCart(null);onClearCart();resetPayment();}}/>}
       {(paymentState === 'starting' || paymentState === 'checking_start') && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
           <div className="flex flex-col items-center gap-6 text-white">
             <Loader2 className="h-24 w-24 animate-spin" />
             <p className="text-3xl font-bold">
-              {paymentState === 'checking_start' ? 'Vérification auprès du terminal…' : freeVendRef.current ? 'Vérification de la commande gratuite…' : 'Initialisation du paiement…'}
+              {paymentState === 'checking_start' ? (channel==='qr'?'Vérification auprès de Stripe…':'Vérification auprès du terminal…') : freeVendRef.current ? 'Vérification de la commande gratuite…' : 'Initialisation du paiement…'}
             </p>
             {paymentState === 'checking_start' && <p role="status" className="max-w-lg text-center text-xl">
               Suivez les instructions du lecteur. Si l’attente se prolonge, écrivez-nous avant de recommencer.
@@ -590,9 +623,16 @@ function RetailCartPanel({
       {paymentState === 'waiting' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
           <div className="flex flex-col items-center gap-6 text-white">
+            {channel==='qr'?<>
+              <h2 className="text-3xl font-bold">Scannez pour payer sur votre téléphone</h2>
+              {qrUrl?<div className="rounded-xl bg-white p-4"><QRCodeSVG value={qrUrl} size={216} level="M" marginSize={4} title="Code QR Stripe de votre panier"/></div>:<Loader2 aria-label="Préparation du code QR" className="h-12 w-12 animate-spin"/>}
+              <p className="text-xl">Après le paiement, suivez les instructions sur cet écran.</p>
+              <p lang="en">Scan to pay, then follow the instructions on this screen.</p>
+            </>:<>
             <ReaderArrow aria-hidden="true" className="h-32 w-32 animate-pulse" />
             <p className="text-3xl font-bold">Présentez votre carte</p>
             <p className="text-xl">{readerLocation ? `au lecteur de paiement sur ${readerLocation}` : 'au terminal de paiement'}</p>
+            </>}
             {hasRelayItem(cartItems) && <p className="max-w-xl text-center text-xl">Après le paiement, revenez à la poignée du frigo du haut sur cette machine.</p>}
             <div className="mt-4 flex items-center gap-3">
               <Loader2 className="h-8 w-8 animate-spin" />
@@ -610,9 +650,9 @@ function RetailCartPanel({
               Annuler
             </button>
           </div>
-          <div className={`absolute top-8 ${readerIsOnLeft ? 'left-8' : 'right-8'}`}>
+          {channel==='terminal'&&<div className={`absolute top-8 ${readerIsOnLeft ? 'left-8' : 'right-8'}`}>
             <ReaderArrow aria-hidden="true" className="h-24 w-24 text-white animate-bounce" />
-          </div>
+          </div>}
         </div>
       )}
 
@@ -809,7 +849,7 @@ function RetailCartPanel({
               <Button
                 className="w-full"
                 size="lg"
-                onClick={()=>startPayment()}
+                onClick={()=>{if(!testMode.active&&!funded&&total>0&&(funding?.onlineCheckout||funding?.corporateCodes))setChooseMethod(true);else void startPayment();}}
                 disabled={paymentState !== 'idle'||(funded&&funding?.available===false)}
               >
                 {testMode.active?'Tester le panier':funded?'Prendre les articles · pris en charge':total<=0?'Valider la commande gratuite':'Passer au paiement'}

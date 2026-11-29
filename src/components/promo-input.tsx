@@ -31,6 +31,7 @@ interface PromoInputProps {
   onRemove: () => void;
   /** Disable input (e.g. during payment) */
   disabled?: boolean;
+  corporateOnly?: boolean;
 }
 
 export function PromoInput({
@@ -39,6 +40,7 @@ export function PromoInput({
   onApply,
   onRemove,
   disabled = false,
+  corporateOnly = false,
 }: PromoInputProps) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
@@ -73,6 +75,8 @@ export function PromoInput({
             companyName: data.companyName,
             employeeName: data.employeeName,
           });
+        } else if(corporateOnly){
+          setError('Entrez un code fourni par votre entreprise.');return;
         } else {
           // Standard promo. The server uses "percentage" | "fixed"; normalize
           // to the local 'percent' | 'fixed' shape.
@@ -137,7 +141,7 @@ export function PromoInput({
         className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-muted-foreground/30 px-3 py-2 text-sm text-muted-foreground transition hover:border-primary hover:text-primary disabled:opacity-50"
       >
         <Tag className="h-4 w-4" />
-        Ajouter un code promo
+        {corporateOnly?'Payer avec mon code d’entreprise':'Ajouter un code promo'}
       </button>
     );
   }
@@ -149,7 +153,7 @@ export function PromoInput({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Tag className="h-6 w-6 text-orange-400" />
-              <h3 className="text-2xl font-bold">Code promo</h3>
+              <h3 className="text-2xl font-bold">{corporateOnly?'Code d’entreprise':'Code promo'}</h3>
             </div>
             <button
               type="button"
