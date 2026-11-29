@@ -183,3 +183,16 @@ html, body, body *, body *::before, body *::after {
   }
 }
 .catalog-machine-pages.with-cart .sticky { height:calc(100dvh - 108px); max-height:calc(100dvh - 108px); }
+
+/* Upper fridge, with the customer-facing door hinged on the left. */
+.pickup-fridge{width:5.4rem;border:3px solid #94a3b8;border-radius:.45rem;padding:.24rem;background:#1e293b}
+.pickup-compartment{height:3.65rem;position:relative;perspective:9rem;background:#082f49;border:2px solid #0f172a}
+.pickup-bottle{position:absolute;bottom:.3rem;left:45%;width:.75rem;height:1.55rem;border-radius:.3rem .3rem .16rem .16rem;background:#7dd3fc}
+.pickup-door{position:absolute;inset:0;border:3px solid #e0f2fe;border-radius:.15rem;background:#38bdf866;transform-origin:left center;animation:pickup-door-open 3.4s ease-in-out infinite}
+.pickup-door::after{content:"";position:absolute;right:3px;top:35%;height:32%;width:4px;border-radius:2px;background:white}
+.pickup-base{height:.85rem;margin-top:.18rem;background:#475569}
+.pickup-arrow{animation:pickup-arrow-lift 1.8s ease-in-out infinite}
+@keyframes pickup-door-open{0%,15%,100%{transform:rotateY(0deg)}50%,78%{transform:rotateY(-65deg)}}
+@keyframes pickup-arrow-lift{50%{transform:translateY(-.3rem)}}
+@media(prefers-reduced-motion:reduce){.pickup-door{animation:none;transform:rotateY(-40deg)}.pickup-arrow{animation:none}}
+@media(max-height:650px){.pickup-fridge{display:none}}

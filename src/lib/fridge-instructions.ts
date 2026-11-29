@@ -1,8 +1,8 @@
 export const fridgeAccessTimeoutMs = 450_000;
 export const doorSteps = {
-  preparing: ['Placez la main sur la poignée. Tirez dès le déclic.', 'Hold the handle. Pull when you hear the click.'],
-  unlocking: ['Tirez maintenant sur la poignée du haut.', 'Pull the upper handle now.'],
-  awaiting_open: ['Ouvrez la porte du frigo du haut.', 'Open the upper fridge door.'],
+  preparing: ['Prenez la poignée du haut. Tirez vers vous dès le déclic.', 'Hold the upper handle. Pull toward you when it clicks.'],
+  unlocking: ['Tirez la poignée vers vous maintenant.', 'Pull the upper handle now.'],
+  awaiting_open: ['Tirez la poignée pour ouvrir la porte du haut.', 'Pull the handle to open the upper door.'],
   awaiting_close: ['Prenez votre sélection, puis refermez la porte.', 'Take your selection, then close the door.'],
   closed: ['Porte du frigo bien fermée.', 'Fridge door closed.'],
   unopened: ['Aucune ouverture détectée.', 'No door opening detected.'],

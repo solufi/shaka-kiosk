@@ -540,11 +540,11 @@ export function DashboardClient() {
                     <div>
                       <span className="font-medium">{product.name}</span>
                       <span className="text-sm text-muted-foreground ml-2">
-                        {product.location || 'Relais'} • {product.quantity} en stock
+                        {product.useRelay ? 'Frigo du haut' : product.location || 'Emplacement à configurer'} • {product.quantity} en stock
                       </span>
                     </div>
                     <Badge variant={product.useRelay ? 'secondary' : 'default'}>
-                      {product.useRelay ? 'Relais' : 'Clavier'}
+                      {product.useRelay ? 'Smart Fridge' : 'Spirale'}
                     </Badge>
                   </div>
                 ))}
@@ -669,7 +669,7 @@ export function DashboardClient() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm text-muted-foreground">
-                    Affiche un message lorsque la porte est ouverte après une vente avec relais.
+                    Affiche un message lorsque la porte est ouverte après un achat Smart Fridge.
                   </p>
                 </div>
                 <Button 

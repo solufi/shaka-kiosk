@@ -58,7 +58,7 @@ const formSchema = z.object({
   }
   return true;
 }, {
-  message: "L'emplacement est requis pour les produits sans relais (format: 10-89 ou A1-H8)",
+  message: "L'emplacement est requis pour les produits en spirale (format: 10-89 ou A1-H8)",
 });
 
 export function AddProductDialog({ onCreateProduct }: AddProductDialogProps) {
@@ -89,7 +89,7 @@ export function AddProductDialog({ onCreateProduct }: AddProductDialogProps) {
       name: values.name,
       price: values.price,
       quantity: values.quantity,
-      location: values.location || '', // Empty string for relay products
+      location: values.useRelay ? '' : values.location || '', // Empty string for relay products
       description: values.description,
       imageId: values.imageId,
       useRelay: values.useRelay,
@@ -194,9 +194,9 @@ export function AddProductDialog({ onCreateProduct }: AddProductDialogProps) {
                         />
                       </FormControl>
                       <div className="space-y-1 leading-none">
-                        <FormLabel>Utiliser le relais GPIO4</FormLabel>
+                        <FormLabel>Smart Fridge</FormLabel>
                         <p className="text-sm text-muted-foreground">
-                          Active le relais direct (700ms) au lieu de la séquence clavier
+                          Ouvre la porte du frigo du haut pour cet article.
                         </p>
                       </div>
                       <FormMessage />
@@ -228,7 +228,7 @@ export function AddProductDialog({ onCreateProduct }: AddProductDialogProps) {
                 {useRelay && (
                   <div className="p-4 bg-blue-50 rounded-lg border border-blue-200">
                     <p className="text-sm text-blue-800">
-                      <strong>Produit relais:</strong> L'emplacement n'est pas requis pour les produits utilisant le relais GPIO4.
+                      <strong>Smart Fridge</strong> · Aucune spirale à configurer.
                     </p>
                   </div>
                 )}
