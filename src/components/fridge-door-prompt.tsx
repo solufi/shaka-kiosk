@@ -7,14 +7,13 @@ export function FridgeDoorPrompt({ phase, items = [] }: { phase: DoorStep; items
   const closed = phase === 'closed';
   const problem = phase === 'unknown' || phase === 'unopened';
   const pickup = !closed && !problem;
-  const opening = pickup && phase !== 'awaiting_close';
   const ResultIcon = closed ? CheckCircle : AlertTriangle;
   const color = pickup ? 'text-sky-300' : closed ? 'text-emerald-300' : 'text-amber-300';
   const [fr, en] = doorSteps[phase];
 
   return (
     <div role="status" aria-live="polite" aria-atomic="true" className="pickup-prompt mx-auto grid w-full max-w-4xl min-w-0 justify-items-center gap-3 rounded-2xl bg-slate-950 px-4 py-4 text-center text-white sm:px-8">
-      {opening && <div className="pickup-fridge" aria-hidden="true"><div className="pickup-compartment"><span className="pickup-bottle"/><span className="pickup-door"/></div><div className="pickup-base"/></div>}
+      {pickup && <div className="pickup-fridge" data-awaiting-close={phase === 'awaiting_close' || undefined} aria-hidden="true"><div className="pickup-compartment"><span className="pickup-bottle"/><span className="pickup-door"/></div><div className="pickup-base"/></div>}
       {pickup ? (
         <div className="pickup-heading text-sky-300">
           <ArrowUp aria-hidden="true" className="pickup-arrow" strokeWidth={3.5}/>

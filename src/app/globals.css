@@ -188,7 +188,7 @@ html, body, body *, body *::before, body *::after {
 .pickup-fridge{width:5.4rem;border:3px solid #94a3b8;border-radius:.45rem;padding:.24rem;background:#1e293b}
 .pickup-compartment{height:3.65rem;position:relative;perspective:9rem;background:#082f49;border:2px solid #0f172a}
 .pickup-bottle{position:absolute;bottom:.3rem;left:45%;width:.75rem;height:1.55rem;border-radius:.3rem .3rem .16rem .16rem;background:#7dd3fc}
-.pickup-door{position:absolute;inset:0;border:3px solid #e0f2fe;border-radius:.15rem;background:#38bdf866;transform-origin:right center;animation:pickup-door-open 3.4s ease-in-out infinite}
+.pickup-door{position:absolute;inset:0;border:3px solid #e0f2fe;border-radius:.15rem;background:#38bdf866;transform-origin:right center;animation:pickup-door-open 5s ease-in-out infinite}
 .pickup-door::after{content:"";position:absolute;left:3px;top:35%;height:32%;width:4px;border-radius:2px;background:white}
 .pickup-base{height:.85rem;margin-top:.18rem;background:#475569}
 .pickup-prompt { container-type: inline-size; }
@@ -208,7 +208,12 @@ html, body, body *, body *::before, body *::after {
   height: auto;
   animation: pickup-arrow-lift 1.4s ease-out infinite;
 }
-@keyframes pickup-door-open{0%,15%,100%{transform:rotateY(0deg)}50%,78%{transform:rotateY(65deg)}}
+/* The closed poses span 2.2 seconds across the end and start of each loop. */
+@keyframes pickup-door-open {
+  0%, 24%, 80%, 100% { transform: rotateY(0deg); }
+  46%, 58% { transform: rotateY(65deg); }
+}
+.pickup-fridge[data-awaiting-close] .pickup-door { animation-delay: -2.9s; }
 @keyframes pickup-arrow-lift {
   0% { transform: translateY(12%); opacity: .6; }
   60% { transform: translateY(-12%); opacity: 1; }
@@ -216,4 +221,13 @@ html, body, body *, body *::before, body *::after {
   100% { transform: translateY(-12%); opacity: .2; }
 }
 @media(prefers-reduced-motion:reduce){.pickup-door{animation:none;transform:rotateY(40deg)}.pickup-arrow{animation:none}}
-@media(max-height:650px){.pickup-fridge{display:none}}
+@media(prefers-reduced-motion:reduce) {
+  .pickup-fridge[data-awaiting-close] .pickup-door { transform: rotateY(0deg); }
+}
+@media (max-height:650px) {
+  .pickup-fridge { width:3.5rem; padding:.12rem; }
+  .pickup-compartment { height:2.15rem; }
+  .pickup-bottle { height:.9rem; width:.5rem; }
+  .pickup-base { height:.4rem; }
+  .pickup-prompt { row-gap:.35rem; padding-block:.4rem; }
+}

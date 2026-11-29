@@ -111,6 +111,7 @@ test('two upward arrows frame both labels until the door closes',()=>{
   const arrows=tree.root.findAllByType('svg').filter(svg=>svg.props.className==='pickup-arrow');
   const hasPickup=['preparing','unlocking','awaiting_open','awaiting_close'].includes(phase);
   assert.equal(arrows.length,hasPickup?2:0,phase);
+  assert.equal(tree.root.findAllByProps({className:'pickup-fridge'}).length,hasPickup?1:0,phase);
   if(hasPickup){
    const heading=tree.root.findByProps({className:'pickup-heading text-sky-300'});
    assert.equal(text(heading),'Frigo du hautUpper fridge');
