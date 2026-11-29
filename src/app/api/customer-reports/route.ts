@@ -5,9 +5,9 @@ import {queueReport,flushReports,isQueued} from '@/lib/customer-report-outbox';
 export async function POST(request:Request) {
   if(!localRequest(request))return Response.json({ok:false},{status:403});
   const body=await request.json().catch(()=>null);
-  if(!isReportId(body?.id)||!isReportReason(body?.reason))return Response.json({ok:false},{status:400});
+  if((body?.session!==undefined && (typeof body.session!=='string'||!/^[-\w.:#*]{1,160}$/.test(body.session)))||!isReportId(body?.id)||!isReportReason(body?.reason))return Response.json({ok:false},{status:400});
   try {
-    queueReport(body.id,body.reason);
+    queueReport(body.id,body.reason,body.session);
     await flushReports();
     const queued=isQueued(body.id);
     return Response.json({ok:true,queued},{status:queued?202:200});

@@ -4,14 +4,14 @@ import os from 'node:os';
 import {randomUUID} from 'node:crypto';
 import type {ReportReason} from './customer-report-reasons';
 
-type Entry = {id:string; reason:ReportReason; at:number; machine:string};
+type Entry = {id:string; reason:ReportReason; at:number; machine:string; session?:string};
 const state = globalThis as typeof globalThis & {shakaHelpFlush?:Promise<void>};
 const machineId = () => process.env.MACHINE_ID || process.env.NEXT_PUBLIC_MACHINE_ID;
 const directory = () => path.join(process.env.HOME || os.homedir(), '.shaka-cache', 'customer-reports');
 const filename = (id:string) => path.join(directory(), id+'.json');
 export const isQueued = (id:string) => fs.existsSync(filename(id));
 
-export function queueReport(id:string,reason:ReportReason) {
+export function queueReport(id:string,reason:ReportReason,session?:string) {
   const machine=machineId();
   if (!machine || !process.env.AGENT_TOKEN) throw Error('Machine identity unavailable');
   fs.mkdirSync(directory(),{recursive:true,mode:0o700});
@@ -22,7 +22,7 @@ export function queueReport(id:string,reason:ReportReason) {
   }
   const temp=path.join(directory(),randomUUID()+'.tmp');
   try {
-    fs.writeFileSync(temp,JSON.stringify({id,reason,machine,at:Date.now()}),{mode:0o600,flush:true});
+    fs.writeFileSync(temp,JSON.stringify({id,reason,machine,session,at:Date.now()}),{mode:0o600,flush:true});
     fs.renameSync(temp,filename(id));
   } finally { if(fs.existsSync(temp))fs.unlinkSync(temp); }
 }

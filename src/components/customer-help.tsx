@@ -6,11 +6,12 @@ import {Dialog,DialogContent,DialogDescription,DialogTitle,DialogTrigger} from '
 import {reportReasons,type ReportReason} from '@/lib/customer-report-reasons';
 
 type Status='choose'|'sending'|'queued'|'sent'|'error';
-export function CustomerHelp({inline=false}:{inline?:boolean}={}) {
+export function CustomerHelp({inline=false,session}:{inline?:boolean;session?:string}={}) {
   const [open,setOpen]=useState(false);
   const [english,setEnglish]=useState(false);
   const [reason,setReason]=useState<ReportReason>();
   const [status,setStatus]=useState<Status>('choose');
+  const context=useRef<string|undefined>(undefined);
   const id=useRef(''),sending=useRef(false);
   const done=status==='sent'||status==='queued';
   useEffect(()=>{
@@ -22,7 +23,7 @@ export function CustomerHelp({inline=false}:{inline?:boolean}={}) {
   function changeOpen(next:boolean){
     if(sending.current)return;
     if(next){
-      id.current=crypto.randomUUID();setStatus('choose');setReason(undefined);setEnglish(false);
+      context.current=session;id.current=crypto.randomUUID();setStatus('choose');setReason(undefined);setEnglish(false);
     }
     setOpen(next);
   }
@@ -31,7 +32,7 @@ export function CustomerHelp({inline=false}:{inline?:boolean}={}) {
     sending.current=true;setStatus('sending');
     try {
       const res=await fetch('/api/customer-reports',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({id:id.current,reason}),signal:AbortSignal.timeout(10000)});
+        body:JSON.stringify({id:id.current,reason,session:context.current}),signal:AbortSignal.timeout(10000)});
       const result=await res.json();if(!res.ok || !result.ok)throw Error();
       setStatus(result.queued?'queued':'sent');
     } catch {setStatus('error');}

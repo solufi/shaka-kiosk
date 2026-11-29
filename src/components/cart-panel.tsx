@@ -113,6 +113,7 @@ function RetailCartPanel({
   const startingRequest = useRef('');
   const startingPayment = useRef(false);
   const purchaseIdRef = useRef('');
+  const [supportSession,setSupportSession]=useState<string>();
   const cartSnapshotRef = useRef<CartItem[]>([]);
   // True when the current vend is fully employer-subsidized (total = 0): no
   // Stripe Terminal payment is taken, we dispense directly.
@@ -145,6 +146,7 @@ function RetailCartPanel({
     startingRequest.current = '';
     startingPayment.current = false;
     setPaymentState('idle');
+    setSupportSession(undefined);
     setCountdown(PAYMENT_TIMEOUT_SECONDS);
     setPaymentError(null);
     setDoorStep(null);setShowReceipt(false);
@@ -322,6 +324,7 @@ function RetailCartPanel({
     if(needsNumber&&!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(confirmedNumber||'')){setNumberOpen(true);return;}
     if (startingPayment.current) return;
     startingPayment.current = true;
+    setSupportSession(undefined);
     freeVendRef.current = total <= 0;
     setPaymentState('starting');
     setPaymentError(null);
@@ -353,7 +356,7 @@ function RetailCartPanel({
         })});
         const grant=await response.json();
         if(!response.ok || !grant.ok)throw new Error(grant.error || 'Autorisation refusée');
-        purchaseIdRef.current=grant.sessionId;
+        purchaseIdRef.current=grant.sessionId;setSupportSession(grant.sessionId);
       } catch(error) {
         const message=error instanceof Error?error.message:'Autorisation indisponible';
         setPaymentError(/commissioning|fleet.*approval/i.test(message)?'Cette machine est encore en configuration. Utilisez les essais sans matériel dans le menu Admin.':message);setPaymentState('denied');return;
@@ -402,6 +405,7 @@ function RetailCartPanel({
         setPaymentState('idle');
         return;
       }
+      if(data.session?.checkout_request_id===requestId && data.session.session_id)setSupportSession(data.session.session_id);
       if (data.readerUnavailable) {
         startingRequest.current = '';
         setPaymentError(data.error || 'Terminal occupé. Réessayez dans un instant.');
@@ -420,6 +424,7 @@ function RetailCartPanel({
       }
       startingRequest.current = '';
       purchaseIdRef.current = data.session.session_id;
+      setSupportSession(data.session.session_id);
       setReaderLocation(data.session.reader_location || '');
       setPaymentState('waiting');
     } catch {
@@ -464,11 +469,13 @@ function RetailCartPanel({
         const status = await response.json();
         if (!active || startingRequest.current !== requestId) return;
         const session = status.session;
+        if(response.ok && session?.checkout_request_id===requestId && session.session_id)setSupportSession(session.session_id);
         if (response.ok && session?.checkout_request_id === requestId && session.session_id &&
             !session.recovery_required && !session.settlement_complete && session.settlement_target == null &&
             ['waiting_payment', 'authorizing', 'payment_authorized'].includes(status.state)) {
           startingRequest.current = '';
           purchaseIdRef.current = session.session_id;
+          setSupportSession(session.session_id);
           setReaderLocation(session.reader_location || '');
           setPaymentState('waiting');
           return;
@@ -477,6 +484,7 @@ function RetailCartPanel({
             !session.recovery_required && ['denied', 'cancelled', 'timeout'].includes(session.payment_result)) {
           startingRequest.current = '';
           purchaseIdRef.current = session.session_id;
+          setSupportSession(session.session_id);
           setPaymentError('Le terminal a confirmé la fin du paiement.');
           setPaymentState('denied');
           return;
@@ -566,7 +574,7 @@ function RetailCartPanel({
             </p>
             {paymentState === 'checking_start' && <p role="status" className="max-w-lg text-center text-xl">
               Suivez les instructions du lecteur. Si l’attente se prolonge, écrivez-nous avant de recommencer.
-              <SupportContact/>
+              <SupportContact session={supportSession}/>
             </p>}
           </div>
         </div>
@@ -656,7 +664,7 @@ function RetailCartPanel({
                 {settlementMessage || (freeVendRef.current?'Aucun paiement n’a été effectué.':'Le statut de votre paiement sera vérifié')}
               </p>
             </div>
-            <SupportContact/>
+            <SupportContact session={supportSession}/>
             <Button variant="secondary" onClick={closeErrorNotice}>Fermer / Close</Button>
           </div>
         </div>
@@ -677,7 +685,7 @@ function RetailCartPanel({
             <p className="text-xl text-white/70">
               {freeVendRef.current && <span className="block">Aucun paiement n’a été effectué.</span>}
             </p>
-            <SupportContact/>
+            <SupportContact session={supportSession}/>
             {paymentState === 'payment_ended' && <Button variant="secondary" onClick={closeErrorNotice}>Fermer / Close</Button>}
           </div>
         </div>
@@ -765,7 +773,7 @@ function RetailCartPanel({
           <>
             <Separator />
             <CardFooter className="flex flex-col gap-3 p-4">
-              {paymentState==='idle' && paymentError && <p role="alert" className="w-full text-sm text-destructive">{paymentError}<SupportContact/></p>}
+              {paymentState==='idle' && paymentError && <p role="alert" className="w-full text-sm text-destructive">{paymentError}<SupportContact session={supportSession}/></p>}
               {!funded&&<PromoInput
                 machineId={MACHINE_ID}
                 applied={appliedPromo}
@@ -773,7 +781,7 @@ function RetailCartPanel({
                 onRemove={() => setAppliedPromo(null)}
                 disabled={paymentState !== 'idle' || testMode.active}
               />}
-              {funded&&<div className="w-full space-y-2 text-sm"><p>Valeur portée à la facture de l’entreprise : ${subtotal.toFixed(2)}</p>{funding?.available===false&&<p role="alert" className="text-amber-600">Prise en charge suspendue. Veuillez contacter votre responsable.<SupportContact/></p>}{needsNumber?<p>Votre numéro d’employé sera demandé à la confirmation.</p>:<p>Prise suivie sans identification individuelle.</p>}</div>}
+              {funded&&<div className="w-full space-y-2 text-sm"><p>Valeur portée à la facture de l’entreprise : ${subtotal.toFixed(2)}</p>{funding?.available===false&&<p role="alert" className="text-amber-600">Prise en charge suspendue. Veuillez contacter votre responsable.<SupportContact session={supportSession}/></p>}{needsNumber?<p>Votre numéro d’employé sera demandé à la confirmation.</p>:<p>Prise suivie sans identification individuelle.</p>}</div>}
               {amounts.depositCents>0&&<div className="w-full space-y-1 text-sm"><div className="flex justify-between"><span>Articles</span><span>${(amounts.goodsSubtotalCents/100).toFixed(2)}</span></div><div className="flex justify-between"><span>Consigne (non taxable)</span><span>${(amounts.depositCents/100).toFixed(2)}</span></div></div>}
               {appliedPromo && !funded && (
                 <div className="flex w-full flex-col gap-1 text-sm">

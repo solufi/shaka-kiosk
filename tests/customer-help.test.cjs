@@ -13,14 +13,14 @@ test('offline help survives a kiosk restart and retries with the same machine an
    if(!online)throw Error('offline');
    return Response.json({ok:true,id});
  }}).load('src/app/api/customer-reports/route.ts');
- const req=(host='localhost:3000')=>new Request('http://localhost:3000/api/customer-reports',{method:'POST',headers:{host},body:JSON.stringify({id,reason:'payment',machine:'wrong'})});
+ const req=(host='localhost:3000')=>new Request('http://localhost:3000/api/customer-reports',{method:'POST',headers:{host},body:JSON.stringify({id,reason:'payment',machine:'wrong',session:'sess-test'})});
  const route=fresh();
  assert.equal((await route.POST(req('bad.invalid'))).status,403);
  assert.equal((await route.POST(req())).status,202);
  assert.equal((await route.POST(req())).status,202);
  online=true;
  const restarted=fresh();await restarted.PUT(req());await restarted.PUT(req());
- assert.equal(calls.length,3);assert.ok(calls.every(x=>x.id===id&&x.machine==='station'&&x.at===calls[0].at));
+ assert.equal(calls.length,3);assert.ok(calls.every(x=>x.session==='sess-test'&&x.id===id&&x.machine==='station'&&x.at===calls[0].at));
  assert.equal(fs.readdirSync(path.join(dir,'.shaka-cache','customer-reports')).length,0);
 });
 
