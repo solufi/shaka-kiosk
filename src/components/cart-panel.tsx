@@ -620,19 +620,28 @@ function RetailCartPanel({
         </div>
       )}
 
-      {paymentState === 'waiting' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
-          <div className="flex flex-col items-center gap-6 text-white">
-            {channel==='qr'?<>
+      {paymentState==='waiting' && channel==='qr' && (
+        <div role="dialog" aria-modal="true" aria-label="Paiement sur téléphone" className="fixed inset-0 z-50 grid place-items-center bg-slate-950 p-4 text-white">
+          <div className="grid justify-items-center gap-4 text-center sm:grid-cols-2 sm:items-center sm:gap-7 sm:text-left">
+            {qrUrl?<QRCodeSVG value={qrUrl} size={384} level="M" marginSize={4}
+              className="h-auto max-w-[min(90vw,45vh)] rounded-lg sm:max-w-[min(45vw,85vh)]" title="Code QR Stripe de votre panier"/>
+              :<Loader2 aria-label="Préparation du code QR" className="h-16 w-16 animate-spin"/>}
+            <div className="max-w-sm space-y-4">
               <h2 className="text-3xl font-bold">Scannez pour payer sur votre téléphone</h2>
-              {qrUrl?<div className="rounded-xl bg-white p-4"><QRCodeSVG value={qrUrl} size={216} level="M" marginSize={4} title="Code QR Stripe de votre panier"/></div>:<Loader2 aria-label="Préparation du code QR" className="h-12 w-12 animate-spin"/>}
               <p className="text-xl">Après le paiement, suivez les instructions sur cet écran.</p>
               <p lang="en">Scan to pay, then follow the instructions on this screen.</p>
-            </>:<>
+              <p className="text-2xl font-semibold">{total.toFixed(2).replace('.',',')} $ <span className="ml-2 text-lg font-normal">{countdown} s</span></p>
+              <Button size="lg" variant="secondary" onClick={cancelPayment}>Annuler / Cancel</Button>
+            </div>
+          </div>
+        </div>
+      )}
+      {paymentState === 'waiting' && channel==='terminal' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
+          <div className="flex flex-col items-center gap-6 text-white">
             <ReaderArrow aria-hidden="true" className="h-32 w-32 animate-pulse" />
             <p className="text-3xl font-bold">Présentez votre carte</p>
             <p className="text-xl">{readerLocation ? `au lecteur de paiement sur ${readerLocation}` : 'au terminal de paiement'}</p>
-            </>}
             {hasRelayItem(cartItems) && <p className="max-w-xl text-center text-xl">Après le paiement, revenez à la poignée du frigo du haut sur cette machine.</p>}
             <div className="mt-4 flex items-center gap-3">
               <Loader2 className="h-8 w-8 animate-spin" />
@@ -650,9 +659,9 @@ function RetailCartPanel({
               Annuler
             </button>
           </div>
-          {channel==='terminal'&&<div className={`absolute top-8 ${readerIsOnLeft ? 'left-8' : 'right-8'}`}>
+          <div className={`absolute top-8 ${readerIsOnLeft ? 'left-8' : 'right-8'}`}>
             <ReaderArrow aria-hidden="true" className="h-24 w-24 text-white animate-bounce" />
-          </div>}
+          </div>
         </div>
       )}
 
