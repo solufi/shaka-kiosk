@@ -104,6 +104,23 @@ for(const uncertain of [false,true]){
   assert.equal(paths.filter(p=>p.endsWith('/fridge/status')).length,uncertain?0:1);
  });
 }
+test('two upward arrows frame both labels until the door closes',()=>{
+ const {FridgeDoorPrompt}=loader(root,{}, {'lucide-react':icons}).load('src/components/fridge-door-prompt.tsx');
+ for(const phase of ['preparing','unlocking','awaiting_open','awaiting_close','closed','unopened','unknown']){
+  const tree=Renderer.create(React.createElement(FridgeDoorPrompt,{phase}));
+  const arrows=tree.root.findAllByType('svg').filter(svg=>svg.props.className==='pickup-arrow');
+  const hasPickup=['preparing','unlocking','awaiting_open','awaiting_close'].includes(phase);
+  assert.equal(arrows.length,hasPickup?2:0,phase);
+  if(hasPickup){
+   const heading=tree.root.findByProps({className:'pickup-heading text-sky-300'});
+   assert.equal(text(heading),'Frigo du hautUpper fridge');
+   assert.equal(heading.children[0].props.className,'pickup-arrow');
+   assert.equal(heading.children[2].props.className,'pickup-arrow');
+  }
+  tree.unmount();
+ }
+});
+
 test('a door with no detected opening does not show pickup instructions or claim closure',()=>{
  const {FridgeDoorPrompt}=loader(root,{}, {'lucide-react':icons}).load('src/components/fridge-door-prompt.tsx');
  const tree=Renderer.create(React.createElement(FridgeDoorPrompt,{phase:'unopened',items:[{productId:'test',name:'Pringles',qty:1}]}));

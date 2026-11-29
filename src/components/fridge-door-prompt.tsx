@@ -8,20 +8,23 @@ export function FridgeDoorPrompt({ phase, items = [] }: { phase: DoorStep; items
   const problem = phase === 'unknown' || phase === 'unopened';
   const pickup = !closed && !problem;
   const opening = pickup && phase !== 'awaiting_close';
-  const Icon = pickup ? ArrowUp : closed ? CheckCircle : AlertTriangle;
+  const ResultIcon = closed ? CheckCircle : AlertTriangle;
   const color = pickup ? 'text-sky-300' : closed ? 'text-emerald-300' : 'text-amber-300';
   const [fr, en] = doorSteps[phase];
 
   return (
-    <div role="status" aria-live="polite" aria-atomic="true" className="mx-auto grid w-full max-w-4xl min-w-0 justify-items-center gap-3 rounded-2xl bg-slate-950 px-4 py-4 text-center text-white sm:px-8">
+    <div role="status" aria-live="polite" aria-atomic="true" className="pickup-prompt mx-auto grid w-full max-w-4xl min-w-0 justify-items-center gap-3 rounded-2xl bg-slate-950 px-4 py-4 text-center text-white sm:px-8">
       {opening && <div className="pickup-fridge" aria-hidden="true"><div className="pickup-compartment"><span className="pickup-bottle"/><span className="pickup-door"/></div><div className="pickup-base"/></div>}
-      <div className={'flex items-center justify-center gap-3 ' + color}>
-        <Icon aria-hidden="true" className={'h-12 w-12 shrink-0 sm:h-16 sm:w-16 '+(opening?'pickup-arrow':'')} strokeWidth={3}/>
-        {pickup && <div className="text-left font-bold leading-none">
-          <p lang="fr-CA" className="text-3xl sm:text-5xl">Frigo du haut</p>
-          <p lang="en-CA" className="mt-1 text-xl sm:text-2xl">Upper fridge</p>
-        </div>}
-      </div>
+      {pickup ? (
+        <div className="pickup-heading text-sky-300">
+          <ArrowUp aria-hidden="true" className="pickup-arrow" strokeWidth={3.5}/>
+          <div className="min-w-0 text-center font-bold">
+            <p lang="fr-CA" className="pickup-heading-fr">Frigo du haut</p>
+            <p lang="en-CA" className="pickup-heading-en">Upper fridge</p>
+          </div>
+          <ArrowUp aria-hidden="true" className="pickup-arrow" strokeWidth={3.5}/>
+        </div>
+      ) : <ResultIcon aria-hidden="true" className={'h-12 w-12 sm:h-16 sm:w-16 '+color} strokeWidth={3}/>}
       {pickup && items.length > 0 && (
         <ul aria-label="Articles à prendre / Items to take" className="max-h-[22vh] w-full space-y-1 overflow-y-auto rounded-xl bg-slate-800 px-3 py-2 text-3xl font-bold leading-tight sm:text-4xl">
           {items.map(item => <li key={item.productId} className="break-words">{item.qty} × {item.name}</li>)}
