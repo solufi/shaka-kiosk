@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {recordAttempt} from '@/lib/kiosk-attempt-log';
 import { adminAuthorized } from '@/lib/local-admin';
 
 export async function POST(request: NextRequest) {
@@ -18,6 +19,7 @@ export async function POST(request: NextRequest) {
       || typeof data.location !== 'string' || !/^(?:[1-8][0-9]|[A-H][1-8])$/.test(data.location)) {
     return NextResponse.json({ok: false, error: 'Commande de test invalide'}, {status: 400});
   }
+  recordAttempt(data.commandId,'screen_start','Essai Admin de spirale · rangée '+data.location);
   try {
     const response = await fetch(`http://127.0.0.1:${process.env.VEND_SERVER_PORT || '5001'}/admin/vend-test`, {
       method: 'POST', headers: {'Content-Type': 'application/json', 'x-agent-token': process.env.AGENT_TOKEN!},
@@ -26,6 +28,7 @@ export async function POST(request: NextRequest) {
     });
     return new NextResponse(await response.text(), {status: response.status, headers: {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}});
   } catch {
+    recordAttempt(data.commandId,'screen_offline','Réponse de la spirale non reçue');
     return NextResponse.json({ok: false, pending: true, error: 'Réponse interrompue. Vérifiez le résultat du même essai.'}, {status: 503});
   }
 }

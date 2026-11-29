@@ -1,3 +1,5 @@
+import {recordAttempt} from '@/lib/kiosk-attempt-log';
+import {randomUUID} from 'node:crypto';
 import { NextRequest,NextResponse } from 'next/server';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -8,6 +10,7 @@ export const runtime='nodejs';
 const receipts=new Map<string,{receipt:SimulationReceipt;expires:number;emailAttempted:boolean}>();
 export async function POST(request:NextRequest) {
   if (!adminAuthorized(request)) return NextResponse.json({ok:false,error:'Reconnectez-vous au menu Admin pour faire un test.'},{status:401});
+  let attempt='';
   try {
     const text=await request.text();
     if (Buffer.byteLength(text)>16000) return NextResponse.json({ok:false},{status:413});
@@ -31,13 +34,16 @@ export async function POST(request:NextRequest) {
       return NextResponse.json({ok:true,simulated:true});
     }
     if (body.action!==undefined && body.action!=='purchase') return NextResponse.json({ok:false},{status:400});
+    attempt='TEST-'+randomUUID();recordAttempt(attempt,'practice_start','Panier simulé');
     const catalog=JSON.parse(await fs.readFile(path.join(process.env.HOME || '/tmp','.shaka-cache/products.json'),'utf8'));
     if (!Array.isArray(catalog)) throw new Error('Catalogue local indisponible');
-    const receipt=simulateCheckout(body.items,catalog);
+    const receipt=simulateCheckout(body.items,catalog,attempt);
+    recordAttempt(attempt,'practice_ok','Débit réel 0,00 $ · valeur simulée '+(receipt.theoreticalCents/100).toFixed(2)+' $ · '+receipt.items.map(i=>i.name+' × '+i.qty).join(', '));
     if (receipts.size>=100) receipts.delete(receipts.keys().next().value!);
     receipts.set(receipt.id,{receipt,expires:Date.now()+15*60*1000,emailAttempted:false});
     return NextResponse.json({ok:true,simulated:true,paymentTaken:false,inventoryChanged:false,receipt},{headers:{'Cache-Control':'no-store'}});
   } catch(error) {
+    if(attempt)recordAttempt(attempt,'practice_failed','Panier ou catalogue de simulation indisponible');
     return NextResponse.json({ok:false,error:error instanceof Error?error.message:'Test indisponible'},{status:400});
   }
 }

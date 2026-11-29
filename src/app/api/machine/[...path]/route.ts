@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {recordAttempt} from '@/lib/kiosk-attempt-log';
+import {isReportId} from '@/lib/customer-report-reasons';
 export const dynamic = 'force-dynamic';
 const reads = new Set(['employee/config','health','fridge/guidance','stripe/status','door-status','proximity/status','proximity/summary','proximity/stats/today','proximity/events','nayax/status']);
 const writes = new Set(['employee/prepare','employee/start','employee/finish','employee/cancel','purchase/free','stripe/pay','stripe/cancel','stripe/reset','stripe/vend-result','corporate/validate','vend','fridge/access','fridge/status','receipt/send']);
@@ -14,13 +16,24 @@ async function proxy(request: NextRequest, ctx: {params: Promise<{path: string[]
   if (!token) return NextResponse.json({ok:false,error:'Identité machine non configurée'},{status:503});
   const body = request.method === 'POST' ? await request.text() : undefined;
   if (body && Buffer.byteLength(body) > 32768) return NextResponse.json({ok:false},{status:413});
+  let attempt='';
+  if(body && ['stripe/pay','purchase/free','employee/prepare'].includes(route)){
+    try{
+      const input=JSON.parse(body);
+      if(route==='employee/prepare' && typeof input?.id==='string' && input.id.startsWith('emp-') && isReportId(input.id.slice(4)))attempt=input.id;
+      if(route!=='employee/prepare' && isReportId(input?.checkoutRequestId))attempt='attempt-'+input.checkoutRequestId;
+      if(attempt)recordAttempt(attempt,'screen_start',{'stripe/pay':'Paiement par carte','purchase/free':'Panier gratuit ou corporatif','employee/prepare':'Retrait employé'}[route] || 'Achat');
+    }catch{ /* Forward the original body for the usual validation. */ }
+  }
   try {
     const response = await fetch(`http://127.0.0.1:${process.env.VEND_SERVER_PORT || '5001'}/${route}`, {
       method: request.method, headers: {'Content-Type':'application/json','x-agent-token':token}, body,
       cache:'no-store', signal:AbortSignal.timeout(route === 'vend' ? 300000 : 180000), redirect:'error'
     });
     return new NextResponse(await response.text(),{status:response.status,headers:{'Content-Type':'application/json','Cache-Control':'no-store'}});
-  } catch { return NextResponse.json({ok:false,error:'Machine indisponible, résultat à vérifier avant tout nouvel essai'},{status:503}); }
+  } catch {
+    if(attempt)recordAttempt(attempt,'screen_offline','Réponse de la machine non reçue · résultat à vérifier');
+    return NextResponse.json({ok:false,error:'Machine indisponible, résultat à vérifier avant tout nouvel essai'},{status:503}); }
 }
 export const GET = proxy;
 export const POST = proxy;

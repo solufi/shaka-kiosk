@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Screensaver } from '@/components/screensaver';
+import {reportLocalAttempt} from '@/lib/report-local-attempt';
 import { PracticeInterac } from '@/components/practice-interac';
 import { Input } from '@/components/ui/input';
 import { productSellingCents } from '@/lib/cart-pricing';
@@ -47,8 +48,11 @@ export default function PracticePage() {
   function purchase() {
     if (pending.current) return;
     pending.current = true;
-    try {setShop(payPracticeCart(shop));setError('');}
-    catch (cause) {setError(cause instanceof Error ? cause.message : 'Vérifiez le panier');}
+    try {
+      const next=payPracticeCart(shop),receipt=next.receipts[0];
+      setShop(next);setError('');reportLocalAttempt(receipt.id.slice('TEST-'.length),'practice_ok',receipt.theoreticalCents);
+    }
+    catch (cause) {reportLocalAttempt(crypto.randomUUID(),'practice_failed');setError(cause instanceof Error ? cause.message : 'Vérifiez le panier');}
     finally {pending.current = false;}
   }
   const returnLink = <Button variant="outline" asChild><Link href={access==='admin'?'/dashboard':'/'} replace>Quitter le mode test</Link></Button>;

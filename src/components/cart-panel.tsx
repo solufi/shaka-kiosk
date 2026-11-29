@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { PromoInput, type AppliedPromo } from './promo-input';
 import { ReceiptPrompt } from './receipt-prompt';
+import {reportLocalAttempt} from '@/lib/report-local-attempt';
 import { SupportContact } from './support-contact';
 import {VirtualKeyboard} from './virtual-keyboard';
 import { flushRedemptions } from '@/lib/corporate-queue';
@@ -315,16 +316,21 @@ function RetailCartPanel({
   const startPayment = async (confirmedNumber?:string) => {
     if (!cartItems.length || paymentState!=='idle' || (confirmedNumber && !needsNumber)) return;
     if (testMode.active) {setTestCart([...cartItems]);return;}
+    const earlyFailure=(reason:'unrouted'|'funding'|'promo')=>{
+      const id=crypto.randomUUID();setSupportSession('attempt-'+id);reportLocalAttempt(id,reason);
+    };
     const unrouted = cartItems.find(item => !item.useRelay && !item.location?.trim());
     if (unrouted) {
+      earlyFailure('unrouted');
       setPaymentError(`Emplacement à configurer pour ${unrouted.name}. Retirez cet article pour continuer.`);
       return;
     }
-    if(funded&&funding?.available===false){setPaymentError('Prise en charge entreprise indisponible');return;}
+    if(funded&&funding?.available===false){earlyFailure('funding');setPaymentError('Prise en charge entreprise indisponible');return;}
     if(needsNumber&&!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(confirmedNumber||'')){setNumberOpen(true);return;}
     if (startingPayment.current) return;
     startingPayment.current = true;
-    setSupportSession(undefined);
+    const requestId = crypto.randomUUID();
+    setSupportSession('attempt-'+requestId);
     freeVendRef.current = total <= 0;
     setPaymentState('starting');
     setPaymentError(null);
@@ -341,7 +347,7 @@ function RetailCartPanel({
         const result = await response.json();
         if (!response.ok || !result.valid || result.discountValue !== appliedPromo.discountValue) throw new Error(result.error || 'Le code a changé; veuillez le saisir à nouveau.');
       } catch (err) {
-        setPaymentError(err instanceof Error ? err.message : 'Code indisponible');
+        earlyFailure('promo');setPaymentError(err instanceof Error ? err.message : 'Code indisponible');
         setPaymentState('denied');
         return;
       }
@@ -352,9 +358,10 @@ function RetailCartPanel({
     if (total <= 0) {
       try {
         const response = await fetch(`${getVendApiBase()}/purchase/free`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-          items:cartItems.map(item=>({productId:item.id,price:productSellingCents(item),qty:item.orderQuantity,useRelay:!!item.useRelay})),promoCode:funded?undefined:appliedPromo?.code,...(funded?{corporateFunded:true,employeeNumber:needsNumber?confirmedNumber:undefined}:{})
+          checkoutRequestId:requestId,items:cartItems.map(item=>({productId:item.id,price:productSellingCents(item),qty:item.orderQuantity,useRelay:!!item.useRelay})),promoCode:funded?undefined:appliedPromo?.code,...(funded?{corporateFunded:true,employeeNumber:needsNumber?confirmedNumber:undefined}:{})
         })});
         const grant=await response.json();
+        if(typeof grant.traceSession==='string')setSupportSession(grant.traceSession);
         if(!response.ok || !grant.ok)throw new Error(grant.error || 'Autorisation refusée');
         purchaseIdRef.current=grant.sessionId;setSupportSession(grant.sessionId);
       } catch(error) {
@@ -367,7 +374,6 @@ function RetailCartPanel({
     }
     freeVendRef.current = false;
 
-    const requestId = crypto.randomUUID();
     startingRequest.current = requestId;
     const slowStart = setTimeout(() => {
       if (startingRequest.current === requestId) setPaymentState('checking_start');
@@ -399,6 +405,7 @@ function RetailCartPanel({
 
       const data = await res.json();
       if (startingRequest.current !== requestId) return;
+      if(typeof data.traceSession==='string')setSupportSession(data.traceSession);
       if (res.status === 503 && data.ok === false && data.error === 'Machine in maintenance') {
         startingRequest.current = '';
         setPaymentError('Mise à jour de la machine en cours. Aucun paiement lancé. Votre panier est conservé.');

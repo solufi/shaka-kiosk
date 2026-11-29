@@ -1,3 +1,4 @@
+import {flushAttempts} from '@/lib/kiosk-attempt-log';
 import {localRequest} from '@/lib/local-admin';
 import {isReportId,isReportReason} from '@/lib/customer-report-reasons';
 import {queueReport,flushReports,isQueued} from '@/lib/customer-report-outbox';
@@ -16,6 +17,6 @@ export async function POST(request:Request) {
 
 export async function PUT(request:Request) {
   if(!localRequest(request))return new Response(null,{status:403});
-  await flushReports();
+  await Promise.all([flushReports(),flushAttempts()]);
   return new Response(null,{status:204});
 }
