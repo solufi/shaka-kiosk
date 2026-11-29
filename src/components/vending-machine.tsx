@@ -41,6 +41,7 @@ export function VendingMachine() {
 
   const [products, setProducts] = useState<Product[] | null>(null);
   const [productsLoading, setProductsLoading] = useState(true);
+  const [fridgeMaintenance,setFridgeMaintenance]=useState(false);
   const [catalogUnavailable, setCatalogUnavailable] = useState(false);
   const [employeeConfig,setEmployeeConfig]=useState<any>(null);
   useEffect(()=>{let active=true;const load=()=>fetch('/api/machine/employee/config',{cache:'no-store'}).then(r=>r.json()).then(d=>{if(active&&d.ok)setEmployeeConfig(d);}).catch(()=>{});void load();const timer=setInterval(load,30000);return()=>{active=false;clearInterval(timer);};},[]);
@@ -49,6 +50,7 @@ export function VendingMachine() {
   const inventoryRequest=useRef(0);
   useEffect(()=>{
     try {
+      setFridgeMaintenance(safeStorageGet('shaka:fridgeMaintenance')==='true');
       const cached=JSON.parse(safeStorageGet(OFFLINE_PRODUCTS_LS_KEY)||'null');
       if(Array.isArray(cached)) {setProducts(cached);setProductsLoading(false);}
     } catch { /* A damaged display cache is refreshed from the local agent. */ }
@@ -61,9 +63,11 @@ export function VendingMachine() {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
         const res = await fetch(`/api/local-products?v=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
-        const json = (await res.json()) as { ok?: boolean; data?: Product[] };
+        const json = (await res.json()) as { ok?: boolean; data?: Product[]; fridgeMaintenance?:boolean };
         if (sequence !== inventoryRequest.current) return;
         if (res.ok && json?.ok && Array.isArray(json.data)) {
+          setFridgeMaintenance(json.fridgeMaintenance===true);
+          safeStorageSet('shaka:fridgeMaintenance',String(json.fridgeMaintenance===true));
           setVerifiedProducts(json.data);
           setProducts(json.data);
           setCatalogUnavailable(false);
@@ -228,13 +232,13 @@ export function VendingMachine() {
   
   const isCartVisible = cartItems.length > 0 || employeePending;
   const display = useDisplayLayout(isCartVisible || doorAlert.isOpen, isPersonNearby && !productsLoading);
-  const displayedProducts = products ?? [];
+  const displayedProducts = (products ?? []).filter(p=>!fridgeMaintenance || !p.useRelay);
 
   if (!isPersonNearby && !testMode.active) {
     const allowed=employeeConfig?.enabled && !employeeConfig?.funding?.enabled
       ? verifiedProducts.filter(p=>employeeConfig.policies?.some((rule:{productId:string;mode:string})=>rule.productId===p.id && rule.mode!=='blocked'))
       : verifiedProducts;
-    return <Screensaver products={allowed} layout={display} included={!!employeeConfig?.funding?.enabled} onInteraction={handleInteraction} />;
+    return <>{fridgeMaintenance && <div className="pointer-events-none fixed inset-x-0 top-0 z-[100]"><FridgeNotice/></div>}<Screensaver products={allowed.filter(p=>!fridgeMaintenance || !p.useRelay)} layout={display} included={!!employeeConfig?.funding?.enabled} onInteraction={handleInteraction} /></>;
   }
 
   if (productsLoading && !products) {
@@ -302,6 +306,7 @@ export function VendingMachine() {
           isCartVisible ? 'lg:col-span-2' : 'lg:col-span-3'
         )}
       >
+        {fridgeMaintenance && <FridgeNotice/>}
         {catalogUnavailable && !displayedProducts.length ? <p role="alert" className="rounded-xl border p-6 text-center text-xl">
           Le catalogue est temporairement indisponible. / The catalog is temporarily unavailable.
           <SupportContact/>
@@ -336,4 +341,12 @@ export function VendingMachine() {
       )}
     </div>
   );
+}
+
+function FridgeNotice() {
+  return <aside role="status" className="mb-2 border-l-4 border-amber-600 bg-amber-50 px-4 py-2 text-slate-950">
+    <strong className="block text-base">Section frigo en maintenance</strong>
+    <p className="text-sm">Un technicien passera vérifier le frigo. Les articles affichés comme disponibles peuvent être achetés.</p>
+    <p lang="en" className="text-sm text-slate-700">Fridge section under maintenance. A technician will check the fridge. Items shown as available can be purchased.</p>
+  </aside>;
 }
