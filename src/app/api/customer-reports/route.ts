@@ -1,0 +1,21 @@
+import {localRequest} from '@/lib/local-admin';
+import {isReportId,isReportReason} from '@/lib/customer-report-reasons';
+import {queueReport,flushReports,isQueued} from '@/lib/customer-report-outbox';
+
+export async function POST(request:Request) {
+  if(!localRequest(request))return Response.json({ok:false},{status:403});
+  const body=await request.json().catch(()=>null);
+  if(!isReportId(body?.id)||!isReportReason(body?.reason))return Response.json({ok:false},{status:400});
+  try {
+    queueReport(body.id,body.reason);
+    await flushReports();
+    const queued=isQueued(body.id);
+    return Response.json({ok:true,queued},{status:queued?202:200});
+  } catch {return Response.json({ok:false},{status:503});}
+}
+
+export async function PUT(request:Request) {
+  if(!localRequest(request))return new Response(null,{status:403});
+  await flushReports();
+  return new Response(null,{status:204});
+}

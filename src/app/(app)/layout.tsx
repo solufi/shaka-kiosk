@@ -19,6 +19,7 @@ import {
   SidebarFooter,
   SidebarTrigger,
 } from '@/components/ui/sidebar';
+import { CustomerHelp } from '@/components/customer-help';
 import { Button } from '@/components/ui/button';
 import { Logo } from '@/components/logo';
 import { KeypadLoginDialog } from '@/components/keypad-login-dialog';
@@ -272,6 +273,7 @@ function AppLayoutContent({ children }: { children: ReactNode }) {
              </div>
              {pathname === '/' && <h1 className="hidden text-xl font-bold tracking-tight font-headline sm:block">Bienvenue chez Shaka</h1>}
            </div>
+           {pathname==='/' && <CustomerHelp/>}
            {/* Secret admin button - completely invisible but clickable */}
            <div 
              className="absolute top-4 right-4 w-8 h-8 opacity-0 pointer-events-auto z-50"
@@ -381,10 +383,14 @@ function useScreenDiagnostic() {
       finally { pending = false; }
     }
     window.addEventListener('pointerdown', onTouch, true);
+    const retryHelp = () => { void fetch('/api/customer-reports',{method:'PUT'}).catch(()=>{}); };
+    retryHelp();
+    const helpTimer = setInterval(retryHelp,60000);
     void report();
     const timer = setInterval(report, 15000);
     return () => {
       clearInterval(timer);
+      clearInterval(helpTimer);
       window.removeEventListener('pointerdown', onTouch, true);
     };
   }, []);
