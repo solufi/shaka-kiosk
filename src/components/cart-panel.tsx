@@ -17,6 +17,8 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowRight,
+  CreditCard,
+  QrCode,
   MinusCircle,
   PlusCircle,
   Trash2,
@@ -26,6 +28,7 @@ import {
   Package,
 } from 'lucide-react';
 import { PromoInput, type AppliedPromo } from './promo-input';
+import { PaymentMethodButton } from './payment-method-button';
 import { ReceiptPrompt } from './receipt-prompt';
 import {reportLocalAttempt} from '@/lib/report-local-attempt';
 import { SupportContact } from './support-contact';
@@ -103,6 +106,9 @@ function RetailCartPanel({
   const [countdown, setCountdown] = useState(PAYMENT_TIMEOUT_SECONDS);
   const [readerLocation, setReaderLocation] = useState('');
   const readerIsOnLeft = /\bgauche\b/i.test(readerLocation);
+  const readerEnglish = readerIsOnLeft ? 'at the reader on the machine to your left'
+    : /\bdroite\b/i.test(readerLocation) ? 'at the reader on the machine to your right'
+    : readerLocation ? `at the card reader on ${readerLocation}` : 'at the card reader';
   const ReaderArrow = readerIsOnLeft ? ArrowLeft : ArrowRight;
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [doorStep,setDoorStep]=useState<DoorStep|null>(null);
@@ -592,16 +598,28 @@ function RetailCartPanel({
 
   return (
     <>
-      {chooseMethod && paymentState==='idle' && cartItems.length>0 && <div role="dialog" aria-modal="true" aria-label="Mode de paiement" className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4">
-        <div className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 text-slate-950">
-          <h2 className="text-3xl font-bold">Comment voulez-vous payer ?</h2>
-          <p className="text-xl">Solde à payer · {total.toFixed(2).replace('.',',')} $</p>
-          <Button size="lg" className="w-full" disabled={funding?.readerOnline===false} onClick={()=>startPayment(undefined,'terminal')}>
-            {funding?.readerOnline===false?'Terminal hors ligne':'Carte ou sans contact au terminal'}
-          </Button>
-          {funding?.onlineCheckout&&<Button size="lg" className="w-full" disabled={amounts.totalCents<50} onClick={()=>startPayment(undefined,'qr')}>{amounts.totalCents<50?'Code QR · minimum 0,50 $':'Payer sur mon téléphone · code QR'}</Button>}
+      {chooseMethod && paymentState==='idle' && cartItems.length>0 && <div role="dialog" aria-modal="true" aria-labelledby="payment-method-title" className="fixed inset-0 z-50 grid place-items-center bg-slate-950/80 p-3">
+        <div className="max-h-full w-full max-w-lg space-y-2 overflow-y-auto rounded-2xl bg-white p-4 text-slate-950 sm:p-6">
+          <h2 id="payment-method-title" className="leading-tight">
+            <span lang="fr" className="block text-2xl font-bold sm:text-3xl">Comment voulez-vous payer ?</span>
+            <span lang="en" className="block text-lg text-slate-600">How would you like to pay?</span>
+          </h2>
+          <div className="flex items-baseline justify-between border-b border-slate-200 pb-2">
+            <span>Solde à payer <span lang="en" className="text-slate-600">/ Amount due</span></span>
+            <strong className="text-xl">{total.toFixed(2).replace('.',',')} $</strong>
+          </div>
+          <PaymentMethodButton icon={CreditCard} disabled={funding?.readerOnline===false}
+            french={funding?.readerOnline===false?'Terminal hors ligne':'Carte ou sans contact au terminal'}
+            english={funding?.readerOnline===false?'Card reader offline':'Insert or tap your card at the reader'}
+            onClick={()=>startPayment(undefined,'terminal')} />
+          {funding?.onlineCheckout && <PaymentMethodButton icon={QrCode} disabled={amounts.totalCents<50}
+            french={amounts.totalCents<50?'Code QR · minimum 0,50 $':'Payer sur mon téléphone · code QR'}
+            english={amounts.totalCents<50?'QR code · $0.50 minimum':'Pay on my phone · QR code'}
+            onClick={()=>startPayment(undefined,'qr')} />}
           {funding?.corporateCodes&&!appliedPromo&&<PromoInput corporateOnly machineId={MACHINE_ID} applied={null} onApply={value=>{setAppliedPromo(value);setChooseMethod(false);}} onRemove={()=>{}}/>}
-          <Button variant="outline" className="w-full" onClick={()=>setChooseMethod(false)}>Retour au panier</Button>
+          <Button variant="ghost" className="h-auto min-h-11 w-full flex-wrap whitespace-normal" onClick={()=>setChooseMethod(false)}>
+            <ArrowLeft aria-hidden="true" /> Retour au panier <span lang="en">/ Back to cart</span>
+          </Button>
         </div>
       </div>}
       {testCart && <SimulatedCheckout items={testCart} onDone={()=>{setTestCart(null);onClearCart();resetPayment();}}/>}
@@ -611,9 +629,11 @@ function RetailCartPanel({
             <Loader2 className="h-24 w-24 animate-spin" />
             <p className="text-3xl font-bold">
               {paymentState === 'checking_start' ? (channel==='qr'?'Vérification auprès de Stripe…':'Vérification auprès du terminal…') : freeVendRef.current ? 'Vérification de la commande gratuite…' : 'Initialisation du paiement…'}
+              <span lang="en" className="block text-center text-xl font-normal">{paymentState === 'checking_start' ? (channel==='qr'?'Checking with Stripe…':'Checking with the card reader…') : freeVendRef.current ? 'Checking your free order…' : 'Starting your payment…'}</span>
             </p>
             {paymentState === 'checking_start' && <p role="status" className="max-w-lg text-center text-xl">
-              Suivez les instructions du lecteur. Si l’attente se prolonge, écrivez-nous avant de recommencer.
+              {channel==='qr'?'Gardez votre panier ouvert pendant la vérification.':'Suivez les instructions du lecteur.'} Si l’attente se prolonge, écrivez-nous avant de recommencer.
+              <span lang="en" className="block">{channel==='qr'?'Keep your cart open while we check.':'Follow the instructions on the reader.'} If the wait continues, contact us before trying again.</span>
               <SupportContact session={supportSession}/>
             </p>}
           </div>
@@ -621,15 +641,15 @@ function RetailCartPanel({
       )}
 
       {paymentState==='waiting' && channel==='qr' && (
-        <div role="dialog" aria-modal="true" aria-label="Paiement sur téléphone" className="fixed inset-0 z-50 grid place-items-center bg-slate-950 p-4 text-white">
+        <div role="dialog" aria-modal="true" aria-label="Paiement sur téléphone / Pay on your phone" className="fixed inset-0 z-50 grid place-items-center bg-slate-950 p-4 text-white">
           <div className="grid justify-items-center gap-4 text-center sm:grid-cols-2 sm:items-center sm:gap-7 sm:text-left">
             {qrUrl?<QRCodeSVG value={qrUrl} size={384} level="M" marginSize={4}
-              className="h-auto max-w-[min(90vw,45vh)] rounded-lg sm:max-w-[min(45vw,85vh)]" title="Code QR Stripe de votre panier"/>
-              :<Loader2 aria-label="Préparation du code QR" className="h-16 w-16 animate-spin"/>}
+              className="h-auto max-w-[min(90vw,45vh)] rounded-lg sm:max-w-[min(45vw,85vh)]" title="Code QR Stripe de votre panier / Stripe QR code for your cart"/>
+              :<Loader2 aria-label="Préparation du code QR / Preparing QR code" className="h-16 w-16 animate-spin"/>}
             <div className="max-w-sm space-y-4">
-              <h2 className="text-3xl font-bold">Scannez pour payer sur votre téléphone</h2>
+              <h2 className="text-3xl font-bold">Scannez pour payer sur votre téléphone<span lang="en" className="block text-xl font-medium">Scan to pay on your phone</span></h2>
               <p className="text-xl">Après le paiement, suivez les instructions sur cet écran.</p>
-              <p lang="en">Scan to pay, then follow the instructions on this screen.</p>
+              <p lang="en">After paying, follow the instructions on this screen.</p>
               <p className="text-2xl font-semibold">{total.toFixed(2).replace('.',',')} $ <span className="ml-2 text-lg font-normal">{countdown} s</span></p>
               <Button size="lg" variant="secondary" onClick={cancelPayment}>Annuler / Cancel</Button>
             </div>
@@ -638,11 +658,11 @@ function RetailCartPanel({
       )}
       {paymentState === 'waiting' && channel==='terminal' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
-          <div className="flex flex-col items-center gap-6 text-white">
+          <div className="flex max-h-full flex-col items-center gap-2 overflow-y-auto px-4 py-3 text-center text-white">
             <ReaderArrow aria-hidden="true" className="h-32 w-32 animate-pulse" />
-            <p className="text-3xl font-bold">Présentez votre carte</p>
-            <p className="text-xl">{readerLocation ? `au lecteur de paiement sur ${readerLocation}` : 'au terminal de paiement'}</p>
-            {hasRelayItem(cartItems) && <p className="max-w-xl text-center text-xl">Après le paiement, revenez à la poignée du frigo du haut sur cette machine.</p>}
+            <p className="text-3xl font-bold">Présentez votre carte <span lang="en" className="block text-xl">Tap or insert your card</span></p>
+            <p className="text-xl">{readerLocation ? `au lecteur de paiement sur ${readerLocation}` : 'au terminal de paiement'}<span lang="en" className="block">{readerEnglish}</span></p>
+            {hasRelayItem(cartItems) && <p className="max-w-xl text-center text-xl">Après le paiement, revenez à la poignée du frigo du haut sur cette machine.<span lang="en" className="block">After paying, return to the upper fridge handle on this machine.</span></p>}
             <div className="mt-4 flex items-center gap-3">
               <Loader2 className="h-8 w-8 animate-spin" />
               <span className="text-4xl font-mono font-bold">
@@ -656,7 +676,7 @@ function RetailCartPanel({
               onClick={cancelPayment}
               className="mt-6 rounded-2xl border-2 border-red-500 bg-red-500/20 px-10 py-4 text-xl font-bold text-red-400 transition hover:bg-red-500/40 active:scale-95"
             >
-              Annuler
+              Annuler / Cancel
             </button>
           </div>
           <div className={`absolute top-8 ${readerIsOnLeft ? 'left-8' : 'right-8'}`}>
@@ -669,7 +689,7 @@ function RetailCartPanel({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
           <div className="flex flex-col items-center gap-6 text-white">
             {doorStep ? <FridgeDoorPrompt phase={doorStep} items={cartSnapshotRef.current.filter(i => i.useRelay).map(i => ({productId: i.id, name: i.name, qty: i.orderQuantity}))}/> : <Package className="h-24 w-24 animate-pulse text-blue-400" />}
-            {(!doorStep||settlementMessage)&&<p className="text-3xl font-bold">{settlementMessage ? 'Règlement / Payment' : 'Distribution en cours...'}</p>}
+            {(!doorStep||settlementMessage)&&<p className="text-3xl font-bold">{settlementMessage ? 'Règlement / Payment' : 'Distribution en cours… / Dispensing…'}</p>}
             {settlementMessage && <p role="status" className="max-w-3xl whitespace-pre-line px-6 text-center text-2xl leading-relaxed">{settlementMessage}</p>}
             {!doorStep && !settlementMessage && dispensingItem && (
               <p role="status" className="px-6 text-center text-2xl font-semibold">{dispensingItem}</p>
@@ -684,12 +704,12 @@ function RetailCartPanel({
           <div className="flex flex-col items-center gap-6 text-white">
             <CheckCircle className="h-24 w-24 text-green-500" />
             <p className="text-4xl font-bold text-green-400">
-              Transaction réussie !
+              Transaction réussie ! / Payment successful!
             </p>
-            <p className="text-xl text-white/80">Merci pour votre achat</p>
+            <p className="text-xl text-white/80">Merci pour votre achat / Thank you for your purchase</p>
           </div>
           {doorStep==='closed'?<FridgeDoorPrompt phase="closed"/>:<div className="mt-12 flex flex-col items-center gap-4 text-white">
-            <p className="text-2xl font-semibold">Récupérez votre achat au bas de la machine</p>
+            <p className="text-2xl font-semibold">Récupérez votre achat au bas de la machine / Collect your purchase at the bottom</p>
             <ArrowDown className="h-32 w-32 text-green-400 animate-bounce" />
           </div>}
         </div>
@@ -708,7 +728,7 @@ function RetailCartPanel({
           <div className="mx-auto flex min-h-full max-w-4xl flex-col items-center justify-center gap-3 p-4 text-center text-white">
             {doorStep ? <FridgeDoorPrompt phase={doorStep}/> : <XCircle className="h-24 w-24 text-orange-500" />}
             <p className="text-3xl font-bold text-orange-400">
-              Distribution échouée
+              Distribution échouée / Delivery failed
             </p>
             {!settlementMessage && paymentError && (
               <p className="text-xl text-center text-orange-300 max-w-lg">
@@ -732,8 +752,8 @@ function RetailCartPanel({
             <XCircle className="h-24 w-24 text-red-500" />
             <p className="text-3xl font-bold text-red-500">
               {paymentState === 'timeout'
-                ? 'Délai expiré'
-                : 'Transaction échouée'}
+                ? 'Délai expiré / Timed out'
+                : 'Transaction échouée / Transaction failed'}
             </p>
             {paymentError && (
               <p className="text-lg text-red-300">{paymentError}</p>
@@ -750,10 +770,10 @@ function RetailCartPanel({
       {needsNumber&&numberOpen&&<div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 p-4" role="dialog" aria-modal="true" aria-label="Numéro d’employé" onKeyDown={event=>{
         if(event.key==='Escape')closeNumberPrompt();
         if(event.key==='Tab'){const fields=Array.from(event.currentTarget.querySelectorAll<HTMLElement>('input,button:not([disabled])'));const first=fields[0],last=fields.at(-1);if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}
-      }}><div className="w-full max-w-4xl space-y-4 rounded-2xl bg-slate-900 p-5 text-white"><h2 className="text-2xl font-semibold">Votre numéro d’employé</h2><p className="text-sm text-slate-300">Il servira uniquement à attribuer les articles à votre numéro pour le suivi de l’entreprise.</p><input autoFocus aria-label="Numéro d’employé" value={employeeNumber} maxLength={40} onChange={e=>setEmployeeNumber(e.target.value.toUpperCase())} className="w-full rounded-xl bg-slate-950 p-3 text-2xl"/><div className="[&_button]:min-w-0 [&_button]:h-11 [&_button]:text-lg"><VirtualKeyboard value={employeeNumber} onChange={value=>setEmployeeNumber(value.slice(0,40).toUpperCase())} uppercase/></div><div className="flex gap-3"><button type="button" onClick={closeNumberPrompt} className="flex-1 rounded-xl border border-white/20 p-3">Annuler</button><button type="button" disabled={!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(employeeNumber.trim())} onClick={()=>{closeNumberPrompt();return startPayment(employeeNumber.trim().toUpperCase());}} className="flex-1 rounded-xl bg-blue-600 p-3 disabled:opacity-50">Confirmer et prendre les articles</button></div></div></div>}
+      }}><div className="w-full max-w-4xl space-y-4 rounded-2xl bg-slate-900 p-5 text-white"><h2 className="text-2xl font-semibold">Votre numéro d’employé / Your employee number</h2><p className="text-sm text-slate-300">Il servira uniquement à attribuer les articles à votre numéro pour le suivi de l’entreprise. / Your employer uses the number to track which items you received.</p><input autoFocus aria-label="Numéro d’employé" value={employeeNumber} maxLength={40} onChange={e=>setEmployeeNumber(e.target.value.toUpperCase())} className="w-full rounded-xl bg-slate-950 p-3 text-2xl"/><div className="[&_button]:min-w-0 [&_button]:h-11 [&_button]:text-lg"><VirtualKeyboard value={employeeNumber} onChange={value=>setEmployeeNumber(value.slice(0,40).toUpperCase())} uppercase/></div><div className="flex gap-3"><button type="button" onClick={closeNumberPrompt} className="flex-1 rounded-xl border border-white/20 p-3">Annuler / Cancel</button><button type="button" disabled={!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(employeeNumber.trim())} onClick={()=>{closeNumberPrompt();return startPayment(employeeNumber.trim().toUpperCase());}} className="flex-1 rounded-xl bg-blue-600 p-3 disabled:opacity-50">Confirmer et prendre les articles / Confirm and collect</button></div></div></div>}
       <Card className="sticky top-6 flex h-[calc(100vh-3.5rem-3rem)] max-h-[calc(100vh-3.5rem-3rem)] flex-col">
         <CardHeader>
-          <CardTitle>Votre Commande</CardTitle>
+          <CardTitle>Votre commande / Your order</CardTitle>
           {funded&&<p className="text-sm text-muted-foreground">Gratuit pour vous · pris en charge à 100 % par {funding?.companyName||'votre entreprise'}</p>}
         </CardHeader>
         <CardContent className="flex-1 overflow-y-auto">
@@ -856,15 +876,15 @@ function RetailCartPanel({
                 <span>${total.toFixed(2)}</span>
               </div>
               <Button
-                className="w-full"
+                className="h-auto min-h-11 w-full whitespace-normal px-3 py-2"
                 size="lg"
                 onClick={()=>{if(!testMode.active&&!funded&&total>0&&(funding?.onlineCheckout||funding?.corporateCodes))setChooseMethod(true);else void startPayment();}}
                 disabled={paymentState !== 'idle'||(funded&&funding?.available===false)}
               >
-                {testMode.active?'Tester le panier':funded?'Prendre les articles · pris en charge':total<=0?'Valider la commande gratuite':'Passer au paiement'}
+                {testMode.active?'Tester le panier / Test cart':funded?'Prendre les articles · pris en charge / Collect covered items':total<=0?'Valider la commande gratuite / Confirm free order':'Passer au paiement / Checkout'}
               </Button>
               <Button variant="outline" onClick={onClearCart} disabled={paymentState !== 'idle'}>
-                Vider le panier
+                Vider le panier / Clear cart
               </Button>
             </CardFooter>
           </>

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Tag, Check, X, Loader2 } from 'lucide-react';
 import { VirtualKeyboard } from './virtual-keyboard';
 import { SupportContact } from './support-contact';
+import { PaymentMethodButton } from './payment-method-button';
 
 const FLEET_URL =
   process.env.NEXT_PUBLIC_FLEET_URL || 'https://fleet.shakadistribution.ca';
@@ -76,7 +77,7 @@ export function PromoInput({
             employeeName: data.employeeName,
           });
         } else if(corporateOnly){
-          setError('Entrez un code fourni par votre entreprise.');return;
+          setError('Entrez un code de compte Shaka. / Enter a Shaka account code.');return;
         } else {
           // Standard promo. The server uses "percentage" | "fixed"; normalize
           // to the local 'percent' | 'fixed' shape.
@@ -91,10 +92,10 @@ export function PromoInput({
         setOpen(false);
         setCode('');
       } else {
-        setError(data.error || 'Code invalide');
+        setError(corporateOnly ? 'Code refusé. Vérifiez votre code. / Code declined. Please check your code.' : data.error || 'Code invalide / Invalid code');
       }
     } catch {
-      setError('Impossible de joindre le serveur');
+      setError('Impossible de joindre le serveur. / Unable to reach the server.');
     } finally {
       setValidating(false);
     }
@@ -133,6 +134,10 @@ export function PromoInput({
   }
 
   if (!open) {
+    if (corporateOnly) {
+      return <PaymentMethodButton icon={Tag} french="Code personnel ou d’entreprise"
+        english="Personal or company code" disabled={disabled} onClick={() => setOpen(true)} />;
+    }
     return (
       <button
         type="button"
@@ -141,19 +146,19 @@ export function PromoInput({
         className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-muted-foreground/30 px-3 py-2 text-sm text-muted-foreground transition hover:border-primary hover:text-primary disabled:opacity-50"
       >
         <Tag className="h-4 w-4" />
-        {corporateOnly?'Payer avec mon code d’entreprise':'Ajouter un code promo'}
+        Ajouter un code promo / Add a promo code
       </button>
     );
   }
 
   return (
     <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/85 p-4">
-      <div className="w-full max-w-2xl rounded-3xl bg-slate-900 p-6 shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="code-prompt-title" className="max-h-full w-full max-w-2xl overflow-y-auto rounded-3xl bg-slate-900 p-6 shadow-2xl">
         <div className="flex flex-col gap-4 text-white">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Tag className="h-6 w-6 text-orange-400" />
-              <h3 className="text-2xl font-bold">{corporateOnly?'Code d’entreprise':'Code promo'}</h3>
+              <h3 id="code-prompt-title" className="text-2xl font-bold">{corporateOnly?'Code de compte Shaka':'Code promo'} <span lang="en" className="text-xl font-medium">/ {corporateOnly?'Shaka account code':'Promo code'}</span></h3>
             </div>
             <button
               type="button"
@@ -163,7 +168,7 @@ export function PromoInput({
                 setError(null);
               }}
               className="rounded-full p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
-              aria-label="Fermer"
+              aria-label="Fermer / Close"
             >
               <X className="h-5 w-5" />
             </button>
@@ -186,12 +191,12 @@ export function PromoInput({
             {validating ? (
               <>
                 <Loader2 className="h-5 w-5 animate-spin" />
-                Validation...
+                Vérification… / Checking…
               </>
             ) : (
               <>
                 <Check className="h-5 w-5" />
-                Appliquer
+                Appliquer / Apply
               </>
             )}
           </button>
