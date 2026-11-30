@@ -686,8 +686,8 @@ function RetailCartPanel({
       )}
 
       {paymentState === 'dispensing' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
-          <div className="flex flex-col items-center gap-6 text-white">
+        <div className={doorStep ? 'pickup-screen z-50' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/80'}>
+          <div className={doorStep ? 'pickup-screen-content' : 'flex flex-col items-center gap-6 text-white'}>
             {doorStep ? <FridgeDoorPrompt phase={doorStep} items={cartSnapshotRef.current.filter(i => i.useRelay).map(i => ({productId: i.id, name: i.name, qty: i.orderQuantity}))}/> : <Package className="h-24 w-24 animate-pulse text-blue-400" />}
             {(!doorStep||settlementMessage)&&<p className="text-3xl font-bold">{settlementMessage ? 'Règlement / Payment' : 'Distribution en cours… / Dispensing…'}</p>}
             {settlementMessage && <p role="status" className="max-w-3xl whitespace-pre-line px-6 text-center text-2xl leading-relaxed">{settlementMessage}</p>}

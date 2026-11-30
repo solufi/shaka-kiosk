@@ -25,5 +25,5 @@ export function RemoteFridgePrompt(){
     return ()=>{active=false;clearTimeout(timer);};
   },[]);
   if(!phase)return null;
-  return <div className="fixed inset-0 z-[110] grid place-items-center overflow-y-auto bg-slate-950/95 p-3"><div className="w-full text-center text-white"><FridgeDoorPrompt phase={phase}/>{(phase==='unknown'||phase==='unopened')&&<SupportContact/>}</div></div>;
+  return <div className="pickup-screen z-[110]"><div className="pickup-screen-content"><FridgeDoorPrompt phase={phase}/>{(phase==='unknown'||phase==='unopened')&&<SupportContact/>}</div></div>;
 }
