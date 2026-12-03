@@ -16,3 +16,14 @@ test('hardware-free checkout simulation uses the same complete price without cha
  const x=loader(root,{}),catalog=[{id:'can',name:'Can',price:5.49,depositCents:10,quantity:4}],original=JSON.stringify(catalog),receipt=x.load('src/lib/simulation.ts').simulateCheckout([{productId:'can',qty:2}],catalog);
  assert.equal(receipt.theoreticalCents,1118);assert.equal(JSON.stringify(catalog),original);
 });
+
+test('the customer product card and detail show the unit price before deposit',()=>{
+ const React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+ const wrap=({children})=>React.createElement('div',null,children);
+ const dialog=Object.fromEntries(['Dialog','DialogContent','DialogHeader','DialogTitle','DialogTrigger','DialogFooter','DialogClose'].map(name=>[name,wrap]));
+ const x=loader(root,{},{'lucide-react':new Proxy({},{get:()=>()=>null}),'@/components/ui/dialog':dialog,'./product-photo':{ProductPhoto:()=>null},'./image-selector':{ImageSelector:()=>null}});
+ const {ProductCard}=x.load('src/components/product-card.tsx');
+ const html=renderToStaticMarkup(React.createElement(ProductCard,{product:{id:'drink',name:'Breuvage',price:4.99,depositCents:10,quantity:5,location:'40',imageId:'drink',description:''}}));
+ assert.equal((html.match(/4,99/g)||[]).length,2);
+ assert.doesNotMatch(html,/5,09|consigne/i);
+});

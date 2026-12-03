@@ -39,6 +39,7 @@ const MACHINE_ID =
   (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_MACHINE_ID) ||
   'default';
 
+const cartMoney = new Intl.NumberFormat('fr-CA', {style:'currency',currency:'CAD'});
 const PAYMENT_TIMEOUT_SECONDS = 120;
 const REDEMPTION_FLUSH_INTERVAL_MS = 60000;
 const PAYMENT_POLL_INTERVAL_MS = 1000;
@@ -796,7 +797,7 @@ function RetailCartPanel({
                     <div className="flex-1">
                       <p className="font-semibold">{item.name}</p>
                       <p className="text-sm text-muted-foreground">
-                        ${item.price.toFixed(2)}{productDepositCents(item)>0&&<span> + ${(productDepositCents(item)/100).toFixed(2)} de consigne</span>}
+                        {cartMoney.format(item.price)}{productDepositCents(item)>0&&<span> + {cartMoney.format(productDepositCents(item)/100)} consigne / deposit</span>}
                       </p>
                       <div className="mt-2 flex items-center gap-2">
                         <Button
@@ -858,22 +859,22 @@ function RetailCartPanel({
                 disabled={paymentState !== 'idle' || testMode.active}
               />}
               {funded&&<div className="w-full space-y-2 text-sm"><p>Valeur portée à la facture de l’entreprise : ${subtotal.toFixed(2)}</p>{funding?.available===false&&<p role="alert" className="text-amber-600">Prise en charge suspendue. Veuillez contacter votre responsable.<SupportContact session={supportSession}/></p>}{needsNumber?<p>Votre numéro d’employé sera demandé à la confirmation.</p>:<p>Prise suivie sans identification individuelle.</p>}</div>}
-              {amounts.depositCents>0&&<div className="w-full space-y-1 text-sm"><div className="flex justify-between"><span>Articles</span><span>${(amounts.goodsSubtotalCents/100).toFixed(2)}</span></div><div className="flex justify-between"><span>Consigne (non taxable)</span><span>${(amounts.depositCents/100).toFixed(2)}</span></div></div>}
+              {amounts.depositCents>0&&<div className="w-full space-y-1 text-sm"><div className="flex justify-between"><span>Articles / Items</span><span>{cartMoney.format(amounts.goodsSubtotalCents/100)}</span></div><div className="flex justify-between"><span>Consigne (non taxable)<small lang="en" className="block text-muted-foreground">Container deposit (non-taxable)</small></span><span>{cartMoney.format(amounts.depositCents/100)}</span></div></div>}
               {appliedPromo && !funded && (
                 <div className="flex w-full flex-col gap-1 text-sm">
                   <div className="flex justify-between text-muted-foreground">
                     <span>Sous-total</span>
-                    <span>${subtotal.toFixed(2)}</span>
+                    <span>{cartMoney.format(subtotal)}</span>
                   </div>
                   <div className="flex justify-between text-green-600 font-medium">
                     <span>{appliedPromo.kind==='corporate'?'Prise en charge':'Rabais'} ({appliedPromo.code})</span>
-                    <span>−${discount.toFixed(2)}</span>
+                    <span>−{cartMoney.format(discount)}</span>
                   </div>
                 </div>
               )}
               <div className="flex w-full justify-between font-bold text-xl">
                 <span>{funded?'À payer par vous':'Total'}</span>
-                <span>${total.toFixed(2)}</span>
+                <span>{cartMoney.format(total)}</span>
               </div>
               <Button
                 className="h-auto min-h-11 w-full whitespace-normal px-3 py-2"
