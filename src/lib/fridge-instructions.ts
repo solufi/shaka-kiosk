@@ -4,11 +4,13 @@ export const doorSteps = {
   unlocking: ['Tirez la poignée vers vous maintenant.', 'Pull the upper handle now.'],
   awaiting_open: ['Tirez la poignée pour ouvrir la porte du haut.', 'Pull the handle to open the upper door.'],
   awaiting_close: ['Prenez votre sélection, puis refermez la porte.', 'Take your selection, then close the door.'],
+  customer_pickup: ['Prenez vos articles et refermez la porte.', 'Take your items and close the door.'],
+  customer_received: ['Merci d’avoir confirmé votre retrait.', 'Thank you for confirming your pickup.'],
   closed: ['Porte du frigo bien fermée.', 'Fridge door closed.'],
   unopened: ['Aucune ouverture détectée.', 'No door opening detected.'],
   unknown: ['État de la porte non confirmé. Vérifiez le frigo.', 'Door status unconfirmed. Please check the fridge.'],
 } as const;
 export type DoorStep=keyof typeof doorSteps;
 export function pendingDoorStep(value:unknown):DoorStep {
-  return value==='awaiting_close'||value==='awaiting_open'||value==='unlocking'?value:'preparing';
+  return value==='customer_pickup'||value==='awaiting_close'||value==='awaiting_open'||value==='unlocking'?value:'preparing';
 }

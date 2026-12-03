@@ -198,3 +198,22 @@ for (const scenario of ['card declined', 'free item not delivered']) {
   assert.doesNotMatch(message(),/info@shakadistribution\.ca/);
  });
 }
+
+test('customer pickup requires an explicit bilingual choice tied to this sale',async()=>{
+ for(const [index,received] of [true,false].entries()){
+  const replies=[];
+  const fetch=async(url,options)=>{replies.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true})};};
+  const {FridgeDoorPrompt}=loader(root,{}, {'lucide-react':icons},{fetch,AbortSignal}).load('src/components/fridge-door-prompt.tsx');
+  const tree=Renderer.create(React.createElement(FridgeDoorPrompt,{phase:'customer_pickup',sessionId:'sale-1'}));
+  const buttons=tree.root.findAllByType('button');
+  assert.equal(buttons.length,2);
+  for(const button of buttons){
+   assert.equal(button.findAllByProps({lang:'fr-CA'}).length,1);
+   assert.equal(button.findAllByProps({lang:'en-CA'}).length,1);
+  }
+  assert.deepEqual(replies,[]);
+  await Renderer.act(async()=>{await buttons[index].props.onClick();});
+  assert.deepEqual(replies,[['/api/machine/fridge/confirm-pickup',{sessionId:'sale-1',received}]]);
+  tree.unmount();
+ }
+});

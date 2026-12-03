@@ -114,7 +114,7 @@ function RetailCartPanel({
   const [doorStep,setDoorStep]=useState<DoorStep|null>(null);
   const [showReceipt,setShowReceipt]=useState(false);
   useEffect(()=>{
-    if(doorStep!=='closed')return;
+    if(doorStep!=='closed' && doorStep!=='customer_received')return;
     const timer=setTimeout(()=>setShowReceipt(true),3000);
     return ()=>clearTimeout(timer);
   },[doorStep]);
@@ -274,15 +274,15 @@ function RetailCartPanel({
             if (status.doorOpened === true) vendError = 'Le capteur a détecté l’ouverture du frigo. Vérifiez que la porte est bien refermée.';
             throw new Error(status.error || 'Accès au frigo à vérifier');
           }
+          setDoorStep(status.customerConfirmed === true ? 'customer_received' : 'closed');
           complete = true; break;
         }
         if (!complete) throw new Error('Fermeture non confirmée');
         delivered.push(...fridgeItems);
-        setDoorStep('closed');
       } catch (err) {
         allDropsOk = false;
         setDoorStep(failureStep);
-        vendError = vendError || 'Accès au frigo à vérifier.';
+        vendError = vendError || 'Retrait au frigo à vérifier. / Fridge pickup needs review.';
       }
     }
 
@@ -688,7 +688,7 @@ function RetailCartPanel({
       {paymentState === 'dispensing' && (
         <div className={doorStep ? 'pickup-screen z-50' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/80'}>
           <div className={doorStep ? 'pickup-screen-content' : 'flex flex-col items-center gap-6 text-white'}>
-            {doorStep ? <FridgeDoorPrompt phase={doorStep} items={cartSnapshotRef.current.filter(i => i.useRelay).map(i => ({productId: i.id, name: i.name, qty: i.orderQuantity}))}/> : <Package className="h-24 w-24 animate-pulse text-blue-400" />}
+            {doorStep ? <FridgeDoorPrompt phase={doorStep} sessionId={purchaseIdRef.current} items={cartSnapshotRef.current.filter(i => i.useRelay).map(i => ({productId: i.id, name: i.name, qty: i.orderQuantity}))}/> : <Package className="h-24 w-24 animate-pulse text-blue-400" />}
             {(!doorStep||settlementMessage)&&<p className="text-3xl font-bold">{settlementMessage ? 'Règlement / Payment' : 'Distribution en cours… / Dispensing…'}</p>}
             {settlementMessage && <p role="status" className="max-w-3xl whitespace-pre-line px-6 text-center text-2xl leading-relaxed">{settlementMessage}</p>}
             {!doorStep && !settlementMessage && dispensingItem && (
@@ -708,7 +708,7 @@ function RetailCartPanel({
             </p>
             <p className="text-xl text-white/80">Merci pour votre achat / Thank you for your purchase</p>
           </div>
-          {doorStep==='closed'?<FridgeDoorPrompt phase="closed"/>:<div className="mt-12 flex flex-col items-center gap-4 text-white">
+          {doorStep==='closed'||doorStep==='customer_received'?<FridgeDoorPrompt phase={doorStep}/>:<div className="mt-12 flex flex-col items-center gap-4 text-white">
             <p className="text-2xl font-semibold">Récupérez votre achat au bas de la machine / Collect your purchase at the bottom</p>
             <ArrowDown className="h-32 w-32 text-green-400 animate-bounce" />
           </div>}
