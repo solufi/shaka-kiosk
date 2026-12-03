@@ -44,6 +44,7 @@ test('virtual preview zooms through its own products, exits on first tap and nev
 });
 test('when idle the last removed product gives way to the logo, even during a custom slide',async t=>{
   const f=await screen(t,[item('one','Eau',{depositCents:10,imageId:'eau'}),item('two','Chips',{imageId:'chips'})],false,{enabled:true,durationSeconds:3,images:[{id:'a',filename:'pub.jpg',url:'/pub.jpg'}]});
+  assert.equal(f.ui.root.findByProps({className:'showcase-price'}).children.join(''),new Intl.NumberFormat('fr-CA',{style:'currency',currency:'CAD'}).format(2));
   await f.tick(8000);await f.tick(8000);assert.equal(f.ui.root.findByType('img').props.src,'/pub.jpg');
   await f.tick(3000);assert.match(JSON.stringify(f.ui.toJSON()),/Eau/);
   await f.tick(8000);await f.tick(8000);await f.update([]);

@@ -4,7 +4,6 @@ import {useEffect,useRef,useState} from 'react';
 import type {DisplayLayout} from '@/lib/display-layout';
 import {showcaseProducts,type ShowcaseProduct} from '@/lib/showcase';
 import {localProductPhoto} from '@/lib/product-images';
-import {productSellingCents} from '@/lib/cart-pricing';
 
 interface Media {id:string;filename:string;url:string;mediaType?:'image'|'video'}
 interface Config {enabled?:boolean;durationSeconds?:number;images:Media[];overlayTitle?:string;overlaySubtitle?:string;overlayColor?:string}
@@ -119,8 +118,7 @@ export function Screensaver({onInteraction,products,layout,preview=false,include
       <div className="showcase-copy">
         <span className="showcase-category">{slide.label}</span>
         <strong className="showcase-name">{product.name}</strong>
-        <span className="showcase-price">{included?'Fourni par l’entreprise':money.format(productSellingCents(product)/100)}</span>
-        {!included && !!product.depositCents && <span className="showcase-deposit">dont {money.format(product.depositCents/100)} de consigne</span>}
+        <span className="showcase-price">{included?'Fourni par l’entreprise':money.format(product.price)}</span>
       </div>
       <span className="showcase-art"><img className="showcase-photo" src={slide.source} alt={product.name} onError={()=>discard(slide.source)} draggable={false}/></span>
     </div>:<div className="showcase-brand"><img src={shaka} alt="Shaka" draggable={false}/></div>}
