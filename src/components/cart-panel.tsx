@@ -599,6 +599,7 @@ function RetailCartPanel({
 
   return (
     <>
+      {supportSession && <span hidden data-help-session={supportSession}/>}
       {chooseMethod && paymentState==='idle' && cartItems.length>0 && <div role="dialog" aria-modal="true" aria-labelledby="payment-method-title" className="fixed inset-0 z-50 grid place-items-center bg-slate-950/80 p-3">
         <div className="max-h-full w-full max-w-lg space-y-2 overflow-y-auto rounded-2xl bg-white p-4 text-slate-950 sm:p-6">
           <h2 id="payment-method-title" className="leading-tight">
@@ -644,7 +645,7 @@ function RetailCartPanel({
       {paymentState==='waiting' && channel==='qr' && (
         <div role="dialog" aria-modal="true" aria-label="Paiement sur téléphone / Pay on your phone" className="fixed inset-0 z-50 grid place-items-center bg-slate-950 p-4 text-white">
           <div className="grid justify-items-center gap-4 text-center sm:grid-cols-2 sm:items-center sm:gap-7 sm:text-left">
-            {qrUrl?<QRCodeSVG value={qrUrl} size={384} level="M" marginSize={4}
+            {qrUrl?<QRCodeSVG data-report-private="" value={qrUrl} size={384} level="M" marginSize={4}
               className="h-auto max-w-[min(90vw,45vh)] rounded-lg sm:max-w-[min(45vw,85vh)]" title="Code QR Stripe de votre panier / Stripe QR code for your cart"/>
               :<Loader2 aria-label="Préparation du code QR / Preparing QR code" className="h-16 w-16 animate-spin"/>}
             <div className="max-w-sm space-y-4">
@@ -867,7 +868,7 @@ function RetailCartPanel({
                     <span>{cartMoney.format(subtotal)}</span>
                   </div>
                   <div className="flex justify-between text-green-600 font-medium">
-                    <span>{appliedPromo.kind==='corporate'?'Prise en charge':'Rabais'} ({appliedPromo.code})</span>
+                    <span data-report-private>{appliedPromo.kind==='corporate'?'Prise en charge':'Rabais'} ({appliedPromo.code})</span>
                     <span>−{cartMoney.format(discount)}</span>
                   </div>
                 </div>
