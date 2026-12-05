@@ -1,4 +1,6 @@
 export type Product = {
+  newUntil?: number | null;
+  newUntilOverride?: number | null;
   id: string;
   name: string;
   price: number;
