@@ -1,4 +1,5 @@
 'use client';
+import { SettlementNotice } from "./settlement-notice";
 import {QRCodeSVG} from 'qrcode.react';
 import { refundMessage, settlePayment } from '@/lib/payment-settlement';
 import {fridgeAccessTimeoutMs,pendingDoorStep,type DoorStep} from '@/lib/fridge-instructions';
@@ -689,10 +690,10 @@ function RetailCartPanel({
 
       {paymentState === 'dispensing' && (
         <div className={doorStep ? 'pickup-screen z-50' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/80'}>
-          <div className={doorStep ? 'pickup-screen-content' : 'flex flex-col items-center gap-6 text-white'}>
-            {doorStep ? <FridgeDoorPrompt phase={doorStep} sessionId={purchaseIdRef.current} items={cartSnapshotRef.current.filter(i => i.useRelay).map(i => ({productId: i.id, name: i.name, qty: i.orderQuantity}))}/> : <Package className="h-24 w-24 animate-pulse text-blue-400" />}
-            {(!doorStep||settlementMessage)&&<p className="text-3xl font-bold">{settlementMessage ? 'Règlement / Payment' : 'Distribution en cours… / Dispensing…'}</p>}
-            {settlementMessage && <p role="status" className="max-w-3xl whitespace-pre-line px-6 text-center text-2xl leading-relaxed">{settlementMessage}</p>}
+          <div className={doorStep ? 'pickup-screen-content' : 'flex max-h-full flex-col items-center gap-6 overflow-y-auto p-4 text-white'}>
+            {settlementMessage && <SettlementNotice message={settlementMessage} />}
+            {doorStep ? <FridgeDoorPrompt phase={doorStep} sessionId={purchaseIdRef.current} items={cartSnapshotRef.current.filter(i => i.useRelay).map(i => ({productId: i.id, name: i.name, qty: i.orderQuantity}))}/> : !settlementMessage && <Package className="h-24 w-24 animate-pulse text-blue-400" />}
+            {!doorStep && !settlementMessage && <p className="text-3xl font-bold">Distribution en cours… / Dispensing…</p>}
             {!doorStep && !settlementMessage && dispensingItem && (
               <p role="status" className="px-6 text-center text-2xl font-semibold">{dispensingItem}</p>
             )}
