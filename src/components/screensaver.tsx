@@ -1,5 +1,6 @@
 'use client';
 
+import { NewProductBadge } from "./new-product-badge";
 import {useEffect,useRef,useState} from 'react';
 import type {DisplayLayout} from '@/lib/display-layout';
 import {showcaseProducts,type ShowcaseProduct} from '@/lib/showcase';
@@ -116,6 +117,7 @@ export function Screensaver({onInteraction,products,layout,preview=false,include
       {(config?.overlayTitle || config?.overlaySubtitle) && <div className="showcase-caption" style={{color:config?.overlayColor}}>{config?.overlayTitle && !/^touchez l.écran pour commencer$/i.test(config.overlayTitle) && <strong>{config.overlayTitle}</strong>}<span>{config?.overlaySubtitle}</span></div>}
     </div>:product?<div className="showcase-slide" key={product.id+'-'+position.cycle}>
       <div className="showcase-copy">
+        <NewProductBadge product={product} className="mb-2" />
         <span className="showcase-category">{slide.label}</span>
         <strong className="showcase-name">{product.name}</strong>
         <span className="showcase-price">{included?'Fourni par l’entreprise':money.format(product.price)}</span>

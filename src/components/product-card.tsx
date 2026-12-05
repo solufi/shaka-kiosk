@@ -1,3 +1,4 @@
+import { NewProductBadge } from "./new-product-badge";
 import { ProductPhoto } from './product-photo';
 import { productDetails } from '@/lib/product-details';
 import type { Product } from '@/lib/types';
@@ -138,6 +139,7 @@ export function ProductCard({ product, compact=false, employeeMode, placeholderI
               <CardHeader className="catalog-product-header p-0">
                 <div className="catalog-product-image relative aspect-square w-full">
                   <ProductPhoto imageId={product.imageId} name={product.name} className="object-contain p-2" />
+                  {!isSoldOut && <NewProductBadge product={product} className="absolute right-1 top-1" />}
                   {isSoldOut && (
                     <div className="absolute inset-0 flex items-center justify-center bg-black/50">
                       <Badge variant="destructive" className="text-lg">{product.stockUnavailable ? "À VÉRIFIER" : "ÉPUISÉ"}</Badge>

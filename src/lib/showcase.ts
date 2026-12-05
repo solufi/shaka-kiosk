@@ -1,6 +1,7 @@
 import {arrangeProducts, DEFAULT_DISPLAY, type DisplayLayout} from './display-layout';
 
 export type ShowcaseProduct = {
+  newUntil?: number | null; newUntilOverride?: number | null;
   id:string; name:string; quantity:number; price:number; depositCents?:number;
   visible?:boolean; stockUnavailable?:boolean; imageId?:string; demoPhoto?:string; order?:number;
 };
