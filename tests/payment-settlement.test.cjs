@@ -28,10 +28,14 @@ test('the refund screen uses the bank difference in both languages until the car
  const messages=[];
  const result=await api().settlePayment('','s1',msg=>messages.push(msg),async()=>reply(results.shift()),()=>0,async()=>{});
  assert.match(messages[0],/1,99 \$/);assert.match(messages[0],/\$1\.99/);
+ assert.match(messages[0],/pas pu distribuer toute votre commande/);
+ assert.match(messages[0],/could not dispense your entire order/);
+ assert.match(messages[0],/insérez la carte.*sans contact/);
+ assert.match(messages[0],/insert or tap the same card/);
  assert.match(messages[0],/carte utilisée/);assert.match(messages[0],/card you used/);
  assert.match(messages[0],/machine de gauche/);assert.match(messages[0],/to your left/);
- assert.match(messages[1],/being processed/);assert.doesNotMatch(messages[1],/again/);
+ assert.match(messages[1],/being processed/);assert.doesNotMatch(messages[1],/insérez|insert or tap/i);
  assert.match(api().refundMessage(result.session),/Refund of \$1\.99 confirmed/);
- assert.doesNotMatch(api().refundMessage({refund_amount:448,is_interac:false}),/again/);
+ assert.doesNotMatch(api().refundMessage({refund_amount:448,is_interac:false}),/insérez|insert or tap/i);
  assert.equal(api().refundMessage({refund_amount:0}),'');
 });
