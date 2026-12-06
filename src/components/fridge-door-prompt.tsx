@@ -64,8 +64,8 @@ export function FridgeDoorPrompt({ phase, items = [], sessionId }: { phase: Door
         {error && <p role="alert">Réessayez de confirmer. / Please try confirming again.</p>}
       </div>}
       {pickup && phase !== 'customer_pickup' && phase !== 'awaiting_close' && <div className="pickup-followup font-semibold leading-tight text-slate-200">
-        <p lang="fr-CA">Prenez votre sélection, puis refermez la porte.</p>
-        <p lang="en-CA">Take your selection, then close the door.</p>
+        <p lang="fr-CA">{doorSteps.awaiting_close[0]}</p>
+        <p lang="en-CA">{doorSteps.awaiting_close[1]}</p>
       </div>}
     </div>
   );
