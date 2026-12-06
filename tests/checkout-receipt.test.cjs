@@ -61,10 +61,10 @@ test('zero-price fridge checkout retains its purchase identity through closing a
  const pickupPrompts=[...prompts].filter(p=>p.includes('Frigo du haut'));
  assert.ok(pickupPrompts.some(p=>p.includes('Prenez la poignée du haut') && p.includes('Hold the upper handle')));
  assert.ok(pickupPrompts.some(p=>p.includes('Tirez la poignée pour ouvrir') && p.includes('Pull the handle to open')));
- assert.ok(pickupPrompts.some(p=>!p.includes('poignée') && !p.includes('Ouvrez') && p.includes('puis refermez la porte')));
+ assert.ok(pickupPrompts.some(p=>!p.includes('poignée') && !p.includes('Ouvrez') && p.includes('puis refermez fermement la porte')));
  for(const p of pickupPrompts){
   assert.ok(p.includes('2 × Pringles crème sure') && p.includes('1 × Oasis pomme'));
-  assert.ok(p.includes('then close the door') && !p.includes('Gomme en spirale'));
+  assert.ok(p.includes('then close the door firmly') && !p.includes('Gomme en spirale'));
  }
  assert.ok([...prompts].some(p=>p.includes('Porte du frigo bien fermée.') && p.includes('Fridge door closed.') && !p.includes('Pringles')));
  assert.equal(calls.filter(c=>c.url.endsWith('/fridge/access')).length,1);
