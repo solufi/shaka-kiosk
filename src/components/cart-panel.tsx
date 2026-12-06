@@ -1,4 +1,5 @@
 'use client';
+import { CatalogCountdown } from './catalog-countdown';
 import { SettlementNotice } from "./settlement-notice";
 import {QRCodeSVG} from 'qrcode.react';
 import { refundMessage, settlePayment } from '@/lib/payment-settlement';
@@ -41,11 +42,10 @@ const MACHINE_ID =
   'default';
 
 const cartMoney = new Intl.NumberFormat('fr-CA', {style:'currency',currency:'CAD'});
-const PAYMENT_TIMEOUT_SECONDS = 120;
+
 const REDEMPTION_FLUSH_INTERVAL_MS = 60000;
 const PAYMENT_POLL_INTERVAL_MS = 1000;
 const SUCCESS_DISPLAY_MS = 8000;
-const ERROR_DISPLAY_MS = 30000;
 
 function getVendApiBase(): string {
   return '/api/machine';
@@ -79,6 +79,21 @@ type PaymentState =
   | 'denied'
   | 'timeout';
 
+// Cancel only an unpaid prompt identified as belonging to the abandoned checkout.
+async function cancelAbandonedStart(requestId: string) {
+  try {
+    const base = getVendApiBase();
+    const response = await fetch(base + '/stripe/status', {cache:'no-store', signal:AbortSignal.timeout(6000)});
+    const status = await response.json();
+    const session = status.session;
+    if (response.ok && status.state === 'waiting_payment' && session?.checkout_request_id === requestId &&
+        session.session_id && !session.captured_amount && !session.recovery_required && !session.settlement_complete) {
+      await fetch(base + '/stripe/cancel', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({sessionId:session.session_id}), signal:AbortSignal.timeout(6000)});
+    }
+  } catch { /* The agent retains unresolved payments and enforces its own timeout. */ }
+}
+
 type FundingConfig={enabled:boolean;available?:boolean;identification?:'none'|'employee-number';companyName?:string;onlineCheckout?:boolean;corporateCodes?:boolean;readerOnline?:boolean};
 function RetailCartPanel({
   cartItems,
@@ -105,7 +120,7 @@ function RetailCartPanel({
   const [paymentState, setPaymentState] = useState<PaymentState>('idle');
   useEffect(()=>{onBusyChange?.(paymentState!=='idle');return()=>onBusyChange?.(false);},[paymentState,onBusyChange]);
   useEffect(()=>{if(!cartItems.length||!needsNumber){setEmployeeNumber('');setNumberOpen(false);}},[cartItems.length,needsNumber]);
-  const [countdown, setCountdown] = useState(PAYMENT_TIMEOUT_SECONDS);
+
   const [readerLocation, setReaderLocation] = useState('');
   const readerIsOnLeft = /\bgauche\b/i.test(readerLocation);
   const readerEnglish = readerIsOnLeft ? 'at the reader on the machine to your left'
@@ -125,7 +140,10 @@ function RetailCartPanel({
   const [placeholderImages, setPlaceholderImages] = useState<PlaceholderImage[]>([]);
   const [receiptDismissed, setReceiptDismissed] = useState(false);
   const handledRef = useRef(false);
+  const checkoutGeneration = useRef(0);
   const startingRequest = useRef('');
+  useEffect(() => () => { checkoutGeneration.current++; startingRequest.current = ''; }, []);
+  const expiredStart = useRef('');
   const startingPayment = useRef(false);
   const purchaseIdRef = useRef('');
   const [supportSession,setSupportSession]=useState<string>();
@@ -158,12 +176,14 @@ function RetailCartPanel({
     items.some((item) => item.useRelay);
 
   const resetPayment = useCallback(() => {
+    checkoutGeneration.current++;
+    purchaseIdRef.current = '';
+    setNumberOpen(false);setEmployeeNumber('');
     startingRequest.current = '';
     startingPayment.current = false;
     setChooseMethod(false);setQrUrl('');qrRequest.current='';cancelRequested.current=false;
     setPaymentState('idle');
     setSupportSession(undefined);
-    setCountdown(PAYMENT_TIMEOUT_SECONDS);
     setPaymentError(null);
     setDoorStep(null);setShowReceipt(false);
     setDispensingItem('');
@@ -176,17 +196,19 @@ function RetailCartPanel({
   }, []);
 
   const handlePaymentFailed = useCallback(async () => {
+    const generation = checkoutGeneration.current;
     if (freeVendRef.current) {setPaymentState('payment_ended');return;}
     try {
       const response = await fetch(`${getVendApiBase()}/stripe/reset`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:purchaseIdRef.current})});
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error('Règlement à vérifier');
     } catch {
+      if (generation !== checkoutGeneration.current) return;
       setPaymentError('Paiement à vérifier avant un nouvel achat.');
       setPaymentState('vend_failed');
       return;
     }
-    setPaymentState('payment_ended');
+    if (generation === checkoutGeneration.current) setPaymentState('payment_ended');
   }, []);
 
   const handlePaymentSuccess = useCallback(async () => {
@@ -194,7 +216,10 @@ function RetailCartPanel({
     handledRef.current = true;
 
     cartSnapshotRef.current = [...cartItems];
-    const isFridge = hasRelayItem(cartItems);
+    const sessionId = purchaseIdRef.current;
+    const free = freeVendRef.current;
+    const generation = checkoutGeneration.current;
+    const current = () => generation === checkoutGeneration.current;
     const base = getVendApiBase();
 
     setPaymentState('dispensing');
@@ -207,15 +232,16 @@ function RetailCartPanel({
     for (const item of cartItems.filter(item => !item.useRelay)) {
       let deliveredQuantity = 0;
       for (let q = 0; q < item.orderQuantity; q++) {
+        if (!current()) { allDropsOk = false; safeToOpenFridge = false; break; }
         setDispensingItem(item.name);
 
         try {
           const vendPayload = {
             machineId: MACHINE_ID,
             productId: item.id,
-            commandId: `${purchaseIdRef.current}:${item.id}:${q}`,
-            sessionId: purchaseIdRef.current,
-            free: freeVendRef.current,
+            commandId: `${sessionId}:${item.id}:${q}`,
+            sessionId,
+            free,
             location: item.location,
           };
 
@@ -233,7 +259,7 @@ function RetailCartPanel({
             allDropsOk = false;
             safeToOpenFridge = result.dropDetected === false && !result.uncertain && !result.notStarted;
             vendError = result.dropDetected === false
-              ? `Produit non détecté : ${item.name}. ${freeVendRef.current ? 'Aucun paiement effectué.' : 'Le paiement sera vérifié.'}`
+              ? `Produit non détecté : ${item.name}. ${free ? 'Aucun paiement effectué.' : 'Le paiement sera vérifié.'}`
               : `Erreur distributeur: ${item.name}`;
           }
         } catch (err) {
@@ -249,26 +275,26 @@ function RetailCartPanel({
     }
 
     const fridgeItems = cartItems.filter(item => item.useRelay);
-    if (safeToOpenFridge && fridgeItems.length) {
+    if (current() && safeToOpenFridge && fridgeItems.length) {
       let failureStep: DoorStep = 'unknown';
       setDoorStep('preparing');
       try {
         const response = await fetch(`${base}/fridge/access`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessionId: purchaseIdRef.current, paid: !freeVendRef.current,
+          body: JSON.stringify({ sessionId, paid: !free,
             items: fridgeItems.map(item => ({ productId: item.id, qty: item.orderQuantity })) }),
         });
         const started = await response.json();
         if (!response.ok || !started.ok) throw new Error(started.error || 'Ouverture indisponible');
-        setDoorStep(pendingDoorStep(started.phase));
+        if (current()) setDoorStep(pendingDoorStep(started.phase));
         const deadline = Date.now() + fridgeAccessTimeoutMs;
         let complete = false;
         while (Date.now() < deadline) {
           await new Promise(resolve => setTimeout(resolve, 1000));
-          const res = await fetch(`${base}/fridge/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: purchaseIdRef.current }) });
+          const res = await fetch(`${base}/fridge/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId }) });
           const status = await res.json();
           if (res.ok && status.ok && status.pending) {
-            setDoorStep(pendingDoorStep(status.phase));
+            if (current()) setDoorStep(pendingDoorStep(status.phase));
             continue;
           }
           if (!res.ok || !status.ok || !status.accessCompleted) {
@@ -276,14 +302,14 @@ function RetailCartPanel({
             if (status.doorOpened === true) vendError = 'Le capteur a détecté l’ouverture du frigo. Vérifiez que la porte est bien refermée.';
             throw new Error(status.error || 'Accès au frigo à vérifier');
           }
-          setDoorStep(status.customerConfirmed === true ? 'customer_received' : 'closed');
+          if (current()) setDoorStep(status.customerConfirmed === true ? 'customer_received' : 'closed');
           complete = true; break;
         }
         if (!complete) throw new Error('Fermeture non confirmée');
         delivered.push(...fridgeItems);
       } catch (err) {
         allDropsOk = false;
-        setDoorStep(failureStep);
+        if (current()) setDoorStep(failureStep);
         vendError = vendError || 'Retrait au frigo à vérifier. / Fridge pickup needs review.';
       }
     }
@@ -292,11 +318,13 @@ function RetailCartPanel({
     // Browser storage or a lost vend response cannot gate bank settlement.
 
     // A free vend has no Stripe Terminal session to capture/cancel.
-    if (!freeVendRef.current) {
+    if (!free) {
       try {
-        const settled = await settlePayment(base, purchaseIdRef.current, setSettlementMessage);
+        const settled = await settlePayment(base, sessionId, message => { if (current()) setSettlementMessage(message); });
+        if (!current()) return;
         setSettlementMessage(refundMessage(settled.session));
       } catch (err) {
+        if (!current()) return;
         setSettlementMessage('');
         setPaymentError((fridgeItems.length && vendError ? vendError + ' ' : '') + 'Votre paiement doit être vérifié. / Your payment needs to be checked.');
         setPaymentState('vend_failed');
@@ -304,17 +332,19 @@ function RetailCartPanel({
       }
     }
 
+    if (!current()) return;
     if (allDropsOk) {
       onPurchase();
       setPaymentState('success_normal');
     } else {
-      setPaymentError(vendError || (freeVendRef.current?'Le produit gratuit n’a pas été distribué. Aucun paiement effectué.':'Le produit n’a pas été distribué. Le paiement sera vérifié.'));
+      setPaymentError(vendError || (free?'Le produit gratuit n’a pas été distribué. Aucun paiement effectué.':'Le produit n’a pas été distribué. Le paiement sera vérifié.'));
       setPaymentState('vend_failed');
     }
   }, [onPurchase, cartItems, appliedPromo, subtotal]);
 
   const cancelPayment = useCallback(async () => {
     if(cancelRequested.current)return;
+    const generation = checkoutGeneration.current;
     cancelRequested.current=true;
     try {
       const base = getVendApiBase();
@@ -322,10 +352,12 @@ function RetailCartPanel({
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || 'Annulation non confirmée');
     } catch (e) {
+      if (generation !== checkoutGeneration.current) return;
       setPaymentError('Annulation non confirmée.');
       setPaymentState('vend_failed');
       return;
     }
+    if (generation !== checkoutGeneration.current) return;
     setPaymentError('Paiement annulé');
     setPaymentState('denied');
   }, []);
@@ -346,13 +378,13 @@ function RetailCartPanel({
     if(needsNumber&&!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(confirmedNumber||'')){setNumberOpen(true);return;}
     if (startingPayment.current) return;
     startingPayment.current = true;
+    const generation = ++checkoutGeneration.current;
     setChannel(method);setQrUrl('');setChooseMethod(false);cancelRequested.current=false;
     const requestId = crypto.randomUUID();
     setSupportSession('attempt-'+requestId);
     freeVendRef.current = total <= 0;
     setPaymentState('starting');
     setPaymentError(null);
-    setCountdown(PAYMENT_TIMEOUT_SECONDS);
     handledRef.current = false;
     purchaseIdRef.current = crypto.randomUUID();
 
@@ -363,8 +395,10 @@ function RetailCartPanel({
           body: JSON.stringify({ code: appliedPromo.code, redeem: false, quantity: cartItems.reduce((sum, item) => sum + item.orderQuantity, 0) }),
         });
         const result = await response.json();
+        if (generation !== checkoutGeneration.current) return;
         if (!response.ok || !result.valid || result.discountValue !== appliedPromo.discountValue) throw new Error(result.error || 'Le code a changé; veuillez le saisir à nouveau.');
       } catch (err) {
+        if (generation !== checkoutGeneration.current) return;
         earlyFailure('promo');setPaymentError(err instanceof Error ? err.message : 'Code indisponible');
         setPaymentState('denied');
         return;
@@ -379,10 +413,12 @@ function RetailCartPanel({
           checkoutRequestId:requestId,items:cartItems.map(item=>({productId:item.id,price:productSellingCents(item),qty:item.orderQuantity,useRelay:!!item.useRelay})),promoCode:funded?undefined:appliedPromo?.code,...(funded?{corporateFunded:true,employeeNumber:needsNumber?confirmedNumber:undefined}:{})
         })});
         const grant=await response.json();
+        if (generation !== checkoutGeneration.current) return;
         if(typeof grant.traceSession==='string')setSupportSession(grant.traceSession);
         if(!response.ok || !grant.ok)throw new Error(grant.error || 'Autorisation refusée');
         purchaseIdRef.current=grant.sessionId;setSupportSession(grant.sessionId);
       } catch(error) {
+        if (generation !== checkoutGeneration.current) return;
         const message=error instanceof Error?error.message:'Autorisation indisponible';
         setPaymentError(/commissioning|fleet.*approval/i.test(message)?'Cette machine est encore en configuration. Utilisez les essais sans matériel dans le menu Admin.':message);setPaymentState('denied');return;
       }
@@ -424,7 +460,10 @@ function RetailCartPanel({
       });
 
       const data = await res.json();
-      if (startingRequest.current !== requestId) return;
+      if (startingRequest.current !== requestId) {
+        if (expiredStart.current === requestId) void cancelAbandonedStart(requestId);
+        return;
+      }
       if(typeof data.traceSession==='string')setSupportSession(data.traceSession);
       if (res.status === 503 && data.ok === false && data.error === 'Machine in maintenance') {
         startingRequest.current = '';
@@ -465,7 +504,7 @@ function RetailCartPanel({
 
   useEffect(() => {
     if (paymentState !== 'success_normal') return;
-    // Don't auto-clear until customer has answered the receipt prompt
+    // After manual dismissal, briefly show the pickup confirmation.
     if (!receiptDismissed) return;
     const timer = setTimeout(() => {
       onClearCart();
@@ -479,11 +518,18 @@ function RetailCartPanel({
     resetPayment();
   }, [paymentState, onClearCart, resetPayment]);
 
-  useEffect(() => {
-    if (paymentState !== 'vend_failed' && paymentState !== 'payment_ended') return;
-    const timer = setTimeout(closeErrorNotice, ERROR_DISPLAY_MS);
-    return () => clearTimeout(timer);
-  }, [paymentState, closeErrorNotice]);
+  function returnToCatalog() {
+    if (startingRequest.current) {
+      expiredStart.current = startingRequest.current;
+      void cancelAbandonedStart(expiredStart.current);
+    }
+    if (paymentState === 'waiting' && purchaseIdRef.current && !cancelRequested.current) {
+      // The agent only cancels this exact session and checks its bank outcome.
+      void cancelPayment();
+    }
+    resetPayment();
+    onClearCart();
+  }
 
   useEffect(() => {
     if (paymentState !== 'checking_start') return;
@@ -530,16 +576,6 @@ function RetailCartPanel({
   useEffect(() => {
     if (paymentState !== 'waiting') return;
 
-    const countdownInterval = setInterval(() => {
-      setCountdown((prev: number) => {
-        if (prev <= 1) {
-          setPaymentState('timeout');
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
     let active = true;
     let polling = false;
     const pollInterval = setInterval(async () => {
@@ -562,7 +598,7 @@ function RetailCartPanel({
           setPaymentState('approved');
         } else if (['denied', 'cancelled', 'timeout'].includes(session.payment_result) || data.state === 'error') {
           setPaymentError(session.error || 'Paiement refusé');
-          setPaymentState('denied');
+          setPaymentState(session.payment_result === 'timeout' ? 'timeout' : 'denied');
         } else if(channel==='qr' && !qrUrl && data.state==='waiting_payment'){
           const response=await fetch(`${getVendApiBase()}/stripe/qr-link`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:session.session_id,checkoutRequestId:qrRequest.current})});
           const link=await response.json();
@@ -577,7 +613,7 @@ function RetailCartPanel({
 
     return () => {
       active = false;
-      clearInterval(countdownInterval);
+
       clearInterval(pollInterval);
     };
   }, [paymentState,channel,qrUrl]);
@@ -598,8 +634,16 @@ function RetailCartPanel({
     }
   }, [paymentState, handlePaymentFailed]);
 
+  const countdownPhase = paymentState === 'checking_start' ? 'starting'
+    : ['denied','timeout','vend_failed','payment_ended'].includes(paymentState) ? 'result'
+    : paymentState === 'dispensing' ? settlementMessage || doorStep || dispensingItem || 'dispensing'
+    : paymentState;
+
   return (
     <>
+      {(chooseMethod || numberOpen || paymentError || (paymentState !== 'idle' && paymentState !== 'success_normal')) &&
+        <CatalogCountdown key={countdownPhase}
+          floating onExpire={returnToCatalog}/>}
       {supportSession && <span hidden data-help-session={supportSession}/>}
       {chooseMethod && paymentState==='idle' && cartItems.length>0 && <div role="dialog" aria-modal="true" aria-labelledby="payment-method-title" className="fixed inset-0 z-50 grid place-items-center bg-slate-950/80 p-3">
         <div className="max-h-full w-full max-w-lg space-y-2 overflow-y-auto rounded-2xl bg-white p-4 text-slate-950 sm:p-6">
@@ -653,7 +697,7 @@ function RetailCartPanel({
               <h2 className="text-3xl font-bold">Scannez pour payer sur votre téléphone<span lang="en" className="block text-xl font-medium">Scan to pay on your phone</span></h2>
               <p className="text-xl">Après le paiement, suivez les instructions sur cet écran.</p>
               <p lang="en">After paying, follow the instructions on this screen.</p>
-              <p className="text-2xl font-semibold">{total.toFixed(2).replace('.',',')} $ <span className="ml-2 text-lg font-normal">{countdown} s</span></p>
+              <p className="text-2xl font-semibold">{total.toFixed(2).replace('.',',')} $</p>
               <Button size="lg" variant="secondary" onClick={cancelPayment}>Annuler / Cancel</Button>
             </div>
           </div>
@@ -668,9 +712,6 @@ function RetailCartPanel({
             {hasRelayItem(cartItems) && <p className="max-w-xl text-center text-xl">Après le paiement, revenez à la poignée du frigo du haut sur cette machine.<span lang="en" className="block">After paying, return to the upper fridge handle on this machine.</span></p>}
             <div className="mt-4 flex items-center gap-3">
               <Loader2 className="h-8 w-8 animate-spin" />
-              <span className="text-4xl font-mono font-bold">
-                {countdown}s
-              </span>
             </div>
             <p className="text-lg text-white/70">
               Total: ${total.toFixed(2)}
@@ -722,7 +763,7 @@ function RetailCartPanel({
           <ReceiptPrompt
             vendApiBase={getVendApiBase()}
             sessionId={purchaseIdRef.current}
-            onDone={() => setReceiptDismissed(true)}
+            onDone={() => setReceiptDismissed(true)} onExpire={returnToCatalog}
           />
         )}
 

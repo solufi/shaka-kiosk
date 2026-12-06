@@ -1,5 +1,6 @@
 'use client';
 
+import { CatalogCountdown } from './catalog-countdown';
 import { useState, useEffect, useRef } from 'react';
 import { Mail, X, CheckCircle2, Loader2, Send } from 'lucide-react';
 import { VirtualKeyboard } from './virtual-keyboard';
@@ -12,6 +13,7 @@ interface ReceiptPromptProps {
   simulation?: boolean;
   /** Called when the prompt is dismissed (either skipped or after sending) */
   onDone: () => void;
+  onExpire?: () => void;
 }
 
 type Phase = 'choice' | 'enter_email' | 'sending' | 'sent' | 'error';
@@ -20,7 +22,7 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
-export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, onDone }: ReceiptPromptProps) {
+export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, onDone, onExpire = onDone }: ReceiptPromptProps) {
   const [phase, setPhase] = useState<Phase>('choice');
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
@@ -63,6 +65,7 @@ export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, onDo
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4">
       <div className="w-full max-w-2xl rounded-3xl bg-slate-900 p-8 shadow-2xl">
+        <CatalogCountdown onExpire={onExpire} floating/>
         {simulation && <p className="mb-4 text-center font-bold text-amber-300">Reçu de test — aucune vente réelle</p>}
         {phase === 'choice' && (
           <div className="flex flex-col items-center gap-6 text-white">

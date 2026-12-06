@@ -1,4 +1,5 @@
 'use client';
+import { CatalogCountdown } from './catalog-countdown';
 import {useEffect,useRef,useState} from 'react';
 import {VirtualKeyboard} from './virtual-keyboard';
 import {reportScreen} from '@/lib/report-screen';
@@ -22,10 +23,10 @@ export function CustomerHelp({inline=false,session}:{inline?:boolean;session?:st
   const locked=status==='sending'||status==='error';
   const done=status==='sent'||status==='queued';
   useEffect(()=>{
-    if(!open || status==='sending')return;
-    const timer=setTimeout(()=>setOpen(false),done?12000:90000);
+    if(!open || !done)return;
+    const timer=setTimeout(()=>setOpen(false),12000);
     return ()=>clearTimeout(timer);
-  },[open,status,reason,english,done,comment,keyboard]);
+  },[open,done]);
 
   function changeOpen(next:boolean){
     if(sending.current)return;
@@ -56,6 +57,7 @@ export function CustomerHelp({inline=false,session}:{inline?:boolean;session?:st
         <DialogTitle>{english?'Report a problem':'Signaler un problème'}</DialogTitle>
         <Button variant="outline" size="sm" disabled={status==='sending'} onClick={()=>setEnglish(!english)}>{english?'Français':'English'}</Button>
       </div>
+      {open && <CatalogCountdown onExpire={()=>setOpen(false)}/>}
       <DialogDescription>{done
         ? english?'Reference '+id.current.slice(0,8).toUpperCase():'Référence '+id.current.slice(0,8).toUpperCase()
         : english?'What happened at this machine?':'Quel problème avez-vous rencontré sur cette machine ?'}</DialogDescription>

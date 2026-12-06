@@ -9,7 +9,7 @@ function fixture(overrides={}){
  const states=[],redemptions=[],settlements=[];
  const {refundMessage}=require('./loader.cjs').loader(root).load('src/lib/payment-settlement.ts');
  const context={refundMessage,setSettlementMessage(){},module:{exports:{}},cartItems:[{id:'p',name:'Audit fixture',price:10,orderQuantity:1,location:'10'}],appliedPromo:{kind:'corporate',code:'AUDIT',discountValue:50},subtotal:10,
- handledRef:{current:false},cartSnapshotRef:{current:[]},purchaseIdRef:{current:'audit-session'},freeVendRef:{current:false},MACHINE_ID:'audit',hasRelayItem:()=>false,getVendApiBase:()=>'/fixture',
+ checkoutGeneration:{current:1},handledRef:{current:false},cartSnapshotRef:{current:[]},purchaseIdRef:{current:'audit-session'},freeVendRef:{current:false},MACHINE_ID:'audit',hasRelayItem:()=>false,getVendApiBase:()=>'/fixture',
  setPaymentState:s=>states.push(s),setDispensingItem(){},setDoorClosed(){},setPaymentError(){},onPurchase(){},
  fetch:async()=>({ok:true,json:async()=>({ok:true,dropDetected:true})}),
  enqueueRedemption:x=>redemptions.push(x),flushRedemptions:async()=>{},settlePayment:async()=>{settlements.push({confirmedDelivery:1});return {ok:true,session:{settlement_complete:true}};},...overrides};

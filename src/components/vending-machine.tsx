@@ -141,7 +141,7 @@ export function VendingMachine() {
   useEffect(()=>{const update=()=>{const pending=!!sessionStorage.getItem('shaka.employee.pending');setEmployeePending(pending);if(pending)setIsPersonNearby(true);};update();window.addEventListener('shaka:employee-session',update);return()=>window.removeEventListener('shaka:employee-session',update);},[]);
 
   const handleIdle = () => {
-    if(testMode.active || sessionStorage.getItem('shaka.employee.pending') || document.querySelector('dialog[open]'))return;
+    if(testMode.active || sessionStorage.getItem('shaka.employee.pending') || document.querySelector('dialog[open], [data-catalog-countdown]'))return;
     setIsPersonNearby(false);
     handleClearCart();
   };

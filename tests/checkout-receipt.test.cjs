@@ -191,7 +191,7 @@ for (const scenario of ['card declined', 'free item not delivered']) {
   } else assert.ok(!requests.some(u=>u.includes('/stripe/')));
   assert.match(message(),/info@shakadistribution\.ca/);
   assert.equal(clears,0);
-  const notice=[...timers.values()].find(t=>t.ms===30000);
+  const notice=[...timers.values()].find(t=>t.ms===60000);
   assert.ok(notice);
   await Renderer.act(async()=>{if(paid)button('Fermer / Close').props.onClick();else notice.fn();});
   assert.equal(clears,1);
@@ -216,4 +216,62 @@ test('customer pickup requires an explicit bilingual choice tied to this sale',a
   assert.deepEqual(replies,[['/api/machine/fridge/confirm-pickup',{sessionId:'sale-1',received}]]);
   tree.unmount();
  }
+});
+
+test('an unattended receipt closes after 60 seconds of inactivity without sending an email',async t=>{
+ const deadlines=new Map(),inputs=new EventTarget();
+ const timers={
+  document:inputs,
+  setTimeout(fn,ms){const id=Symbol();deadlines.set(id,{fn,ms});return id;},
+  clearTimeout(id){deadlines.delete(id);},
+ };
+ const requests=[];
+ const x=checkoutLoader(async url=>{requests.push(url);throw Error('Unexpected request');},timers);
+ const {ReceiptPrompt}=x.load('src/components/receipt-prompt.tsx');
+ let tree,closed=0;
+ await Renderer.act(async()=>{tree=Renderer.create(React.createElement(ReceiptPrompt,{
+  vendApiBase:'/api/machine',sessionId:'original',onDone(){closed++;},
+ }));});
+ t.after(()=>Renderer.act(()=>tree.unmount()));
+ const timer=()=>[...deadlines].find(([,v])=>v.ms===60000);
+ const initial=timer()[0];
+ assert.match(text(tree.root.findByProps({role:'timer'})),/Back to products/);
+ await Renderer.act(async()=>{inputs.dispatchEvent(new Event('pointerdown'));});
+ assert.ok(!deadlines.has(initial));assert.equal(closed,0);
+ await Renderer.act(async()=>{timer()[1].fn();});
+ assert.equal(closed,1);assert.deepEqual(requests,[]);
+});
+
+test('terminal verification returns to products even if the original request replies after expiry',async t=>{
+ const timers=new Map(),requests=[];
+ let replyToStart,clears=0,tree;
+ function respond(data){return {ok:true,json:async()=>data};}
+ const fetch=async(url,opts)=>{
+  requests.push(url);
+  if(url.endsWith('/employee/config'))return respond({ok:true,enabled:false});
+  if(url.endsWith('/placeholder-images'))return respond([]);
+  if(url.endsWith('/stripe/pay'))return new Promise(resolve=>{replyToStart=resolve;});
+  if(url.endsWith('/stripe/status'))return respond({state:'idle',session:null});
+  throw Error('Unexpected financial or dispense request: '+url);
+ };
+ const x=checkoutLoader(fetch,{
+  setTimeout(fn,ms){const id=Symbol();timers.set(id,{fn,ms});return id;},
+  clearTimeout(id){timers.delete(id);}
+ });
+ const {CartPanel}=x.load('src/components/cart-panel.tsx');
+ await Renderer.act(async()=>{tree=Renderer.create(React.createElement(CartPanel,{
+  cartItems:[{id:'test',name:'Article',price:2,quantity:5,orderQuantity:1,location:'10'}],
+  onUpdateQuantity(){},onRemoveItem(){},onClearCart(){clears++;},onPurchase(){throw Error('Unexpected sale');}
+ }));});
+ t.after(()=>Renderer.act(()=>tree.unmount()));
+ let started;
+ await Renderer.act(async()=>{started=tree.root.findAllByType('button').find(b=>text(b).includes('Passer au paiement')).props.onClick();});
+ const trigger=ms=>[...timers.values()].find(v=>v.ms===ms).fn();
+ await Renderer.act(async()=>{trigger(4000);});
+ assert.match(JSON.stringify(tree.toJSON()),/Checking with the card reader/);
+ await Renderer.act(async()=>{trigger(60000);});
+ assert.equal(clears,1);
+ await Renderer.act(async()=>{replyToStart(respond({ok:true,session:{session_id:'old',payment_result:'captured'}}));await started;});
+ assert.equal(tree.root.findAllByProps({role:'timer'}).length,0);
+ assert.ok(requests.every(u=>!u.endsWith('/vend') && !u.endsWith('/stripe/reset') && !u.endsWith('/stripe/cancel')));
 });

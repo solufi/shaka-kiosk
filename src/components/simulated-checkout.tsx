@@ -1,4 +1,5 @@
 'use client';
+import { CatalogCountdown } from './catalog-countdown';
 import { useEffect,useState } from 'react';
 import { CheckCircle,Loader2 } from 'lucide-react';
 import type { CartItem } from '@/lib/types';
@@ -15,8 +16,9 @@ export function SimulatedCheckout({items,onDone}:{items:CartItem[];onDone:()=>vo
     }catch(error){if(mounted)setError((error as Error).message);}})();
     return()=>{mounted=false;};
   },[items]);
-  if(email&&receipt)return <ReceiptPrompt vendApiBase="/api/machine" sessionId={receipt.id} simulation onDone={()=>setEmail(false)}/>;
+  if(email&&receipt)return <ReceiptPrompt vendApiBase="/api/machine" sessionId={receipt.id} simulation onDone={()=>setEmail(false)} onExpire={onDone}/>;
   return <div role="dialog" aria-label="Simulation de commande" className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-6"><div className="flex w-full max-w-2xl flex-col gap-5 rounded-3xl bg-white p-8 text-slate-950 shadow-xl">
+    <CatalogCountdown onExpire={onDone}/>
     <div className="flex items-center gap-3">{receipt?<CheckCircle className="h-10 w-10 text-green-600"/>:<Loader2 className="h-10 w-10 animate-spin"/>}<h2 className="text-2xl font-bold">{error?'Test non effectué':receipt?'Simulation réussie':'Préparation du test…'}</h2></div>
     <p className="rounded-xl bg-amber-50 p-4 text-amber-950">Aucun paiement effectué, aucune distribution réelle et aucun mouvement de stock.</p>
     {error&&<p role="alert" className="text-red-700">{error}</p>}
