@@ -1,3 +1,4 @@
+import { CatalogCountdown } from './catalog-countdown';
 import { NewProductBadge } from "./new-product-badge";
 import { ProductPhoto } from './product-photo';
 import { productDetails } from '@/lib/product-details';
@@ -239,6 +240,7 @@ export function ProductCard({ product, compact=false, employeeMode, placeholderI
         </Card>
 
         <DialogContent className="product-detail-dialog" aria-describedby={undefined}>
+          {!isAdmin && isDetailViewOpen && <CatalogCountdown onExpire={()=>setIsDetailViewOpen(false)}/>}
           <DialogHeader className="product-detail-heading">
             <p className="text-xs font-semibold uppercase tracking-[.18em] text-primary">Découvrir le produit</p>
             <DialogTitle className="product-detail-title">{product.name}</DialogTitle>

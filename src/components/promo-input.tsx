@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { CatalogCountdown } from './catalog-countdown';
+import { useState, useEffect, useRef } from 'react';
 import { Tag, Check, X, Loader2 } from 'lucide-react';
 import { VirtualKeyboard } from './virtual-keyboard';
 import { SupportContact } from './support-contact';
@@ -48,7 +49,14 @@ export function PromoInput({
   const [validating, setValidating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current++; }, []);
+  const dismiss = () => {
+    generation.current++;
+    setOpen(false);setCode('');setError(null);setValidating(false);
+  };
   const validate = async () => {
+    const attempt = ++generation.current;
     const clean = code.trim().toUpperCase();
     if (!clean) return;
     setValidating(true);
@@ -60,6 +68,7 @@ export function PromoInput({
         body: JSON.stringify({ code: clean, machineId, redeem: false }),
       });
       const data = await res.json();
+      if (attempt !== generation.current) return;
       if (data.ok && data.valid) {
         if (data.kind === 'corporate') {
           // Corporate code: the discount is the employer's subsidy share.
@@ -95,9 +104,9 @@ export function PromoInput({
         setError(corporateOnly ? 'Code refusé. Vérifiez votre code. / Code declined. Please check your code.' : data.error || 'Code invalide / Invalid code');
       }
     } catch {
-      setError('Impossible de joindre le serveur. / Unable to reach the server.');
+      if (attempt === generation.current) setError('Impossible de joindre le serveur. / Unable to reach the server.');
     } finally {
-      setValidating(false);
+      if (attempt === generation.current) setValidating(false);
     }
   };
 
@@ -155,6 +164,7 @@ export function PromoInput({
     <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/85 p-4">
       <div role="dialog" aria-modal="true" aria-labelledby="code-prompt-title" className="max-h-full w-full max-w-2xl overflow-y-auto rounded-3xl bg-slate-900 p-6 shadow-2xl">
         <div className="flex flex-col gap-4 text-white">
+          <CatalogCountdown onExpire={dismiss}/>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Tag className="h-6 w-6 text-orange-400" />
@@ -162,11 +172,7 @@ export function PromoInput({
             </div>
             <button
               type="button"
-              onClick={() => {
-                setOpen(false);
-                setCode('');
-                setError(null);
-              }}
+              onClick={dismiss}
               className="rounded-full p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
               aria-label="Fermer / Close"
             >
