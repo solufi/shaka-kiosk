@@ -150,6 +150,34 @@ function RetailCartPanel({
   const startingPayment = useRef(false);
   const purchaseIdRef = useRef('');
   const [supportSession,setSupportSession]=useState<string>();
+  const [finalCreditBalance,setFinalCreditBalance]=useState<number | null>(null);
+  const creditCode=appliedPromo?.creditBalanceCents !== undefined ? appliedPromo.code : undefined;
+  useEffect(()=>{
+    if(creditCode && paymentState==='idle' && cartItems.length===0) setAppliedPromo(null);
+  },[creditCode,paymentState,cartItems.length]);
+  const showCreditReceipt=!!creditCode && (paymentState==='success_normal' || paymentState==='vend_failed');
+  useEffect(()=>{
+    if(!showCreditReceipt || !supportSession) return;
+    const abort=new AbortController();
+    let timer:ReturnType<typeof setTimeout>;
+    async function refresh(){
+      try {
+        const response=await fetch('/api/machine/corporate/validate',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({code:creditCode,balanceSessionId:supportSession}),signal:abort.signal});
+        const result=await response.json();
+        if(!abort.signal.aborted && response.ok && result.ok && Number.isSafeInteger(result.balanceCents) && result.balanceCents>=0){
+          setFinalCreditBalance(result.balanceCents);
+          return;
+        }
+      } catch { /* The Pi may still be transmitting the confirmed deliveries. */ }
+      if(!abort.signal.aborted) timer=setTimeout(refresh,2000);
+    }
+    void refresh();
+    return ()=>{abort.abort();clearTimeout(timer);};
+  },[showCreditReceipt,supportSession,creditCode]);
+  const balanceMessage=!showCreditReceipt ? undefined : finalCreditBalance===null
+    ? 'Vérification du solde du crédit… / Checking credit balance…'
+    : `Solde restant / Remaining credit · ${cartMoney.format(finalCreditBalance/100)}`;
   const cartSnapshotRef = useRef<CartItem[]>([]);
   // True when the current vend is fully employer-subsidized (total = 0): no
   // Stripe Terminal payment is taken, we dispense directly.
@@ -192,7 +220,7 @@ function RetailCartPanel({
     setDispensingItem('');
     setSettlementMessage('');setReaderRefund(undefined);
     setReceiptDismissed(false);setReportOpen(false);
-    setAppliedPromo(null);
+    setAppliedPromo(null);setFinalCreditBalance(null);
     handledRef.current = false;
     cartSnapshotRef.current = [];
     freeVendRef.current = false;
@@ -754,6 +782,7 @@ function RetailCartPanel({
             <p className="text-4xl font-bold text-green-400">
               Transaction réussie ! / Payment successful!
             </p>
+            {balanceMessage && <p role="status" className="text-2xl font-bold text-green-300">{balanceMessage}</p>}
             <p className="text-xl text-white/80">Merci pour votre achat / Thank you for your purchase</p>
           </div>
           {doorStep==='closed'||doorStep==='customer_received'?<FridgeDoorPrompt phase={doorStep}/>:<div className="mt-12 flex flex-col items-center gap-4 text-white">
@@ -769,6 +798,7 @@ function RetailCartPanel({
           <ReceiptPrompt
             vendApiBase={getVendApiBase()}
             sessionId={purchaseIdRef.current}
+            balanceMessage={balanceMessage}
             onDone={() => setReceiptDismissed(true)} onExpire={returnToCatalog}
           />
         )}
@@ -780,6 +810,7 @@ function RetailCartPanel({
             <p className="text-3xl font-bold text-orange-400">
               Distribution échouée / Delivery failed
             </p>
+            {balanceMessage && <p role="status" className="text-xl font-bold text-green-300">{balanceMessage}</p>}
             {!settlementMessage && paymentError && (
               <p className="text-xl text-center text-orange-300 max-w-lg">
                 {paymentError}
@@ -919,6 +950,10 @@ function RetailCartPanel({
                     <span data-report-private>{appliedPromo.kind==='corporate'?'Prise en charge':'Rabais'} ({appliedPromo.code})</span>
                     <span>−{cartMoney.format(discount)}</span>
                   </div>
+                  {appliedPromo.creditBalanceCents !== undefined && <div className="flex justify-between">
+                    <span>Solde prévu après achat / Expected remaining credit</span>
+                    <strong>{cartMoney.format((appliedPromo.creditBalanceCents-discountCents)/100)}</strong>
+                  </div>}
                 </div>
               )}
               <div className="flex w-full justify-between font-bold text-xl">
