@@ -306,7 +306,7 @@ test('customer can see the remaining $2.50 credit in the cart and on the receipt
  const promo=tree.root.find(n=>typeof n.props.onApply==='function');
  await Renderer.act(()=>promo.props.onApply({kind:'promo',promoId:'gift',code:'CREDIT',discountType:'fixed',discountValue:5,creditBalanceCents:500}));
  assert.match(JSON.stringify(tree.toJSON()),/Solde prévu après achat/);
- const checkout=tree.root.findAllByType('button').find(n=>text(n).includes('Valider la commande gratuite'));
+ const checkout=tree.root.findAllByType('button').find(n=>text(n).includes('Utiliser mon crédit'));
  await Renderer.act(async()=>{await checkout.props.onClick();});
  const deadline=Date.now()+8000;
  while(!receiptRequested && Date.now()<deadline) await Renderer.act(async()=>{await delay(100);});
