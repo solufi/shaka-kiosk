@@ -276,3 +276,41 @@ test('terminal verification returns to products even if the original request rep
  assert.equal(tree.root.findAllByProps({role:'timer'}).length,0);
  assert.ok(requests.every(u=>!u.endsWith('/vend') && !u.endsWith('/stripe/reset') && !u.endsWith('/stripe/cancel')));
 });
+
+test('customer can see the remaining $2.50 credit in the cart and on the receipt prompt after a $2.50 purchase',async t=>{
+ let receiptRequested=false;
+ const fetch=async(url,options={})=>{
+  const body=JSON.parse(options.body||'{}');
+  const reply=value=>({ok:true,status:200,json:async()=>value});
+  if(url.endsWith('/employee/config')) return reply({ok:true,enabled:false});
+  if(url.endsWith('/corporate/validate')){
+   if(body.balanceSessionId){
+    assert.equal(body.balanceSessionId,'credit-sale');
+    assert.equal(body.code,'CREDIT');
+    receiptRequested=true;
+    return reply({ok:true,balanceCents:250});
+   }
+   return reply({ok:true,valid:true,discountValue:5});
+  }
+  if(url.endsWith('/purchase/free')) return reply({ok:true,sessionId:'credit-sale'});
+  if(url.endsWith('/vend')) return reply({ok:true,dropDetected:true});
+  return reply([]);
+ };
+ const x=checkoutLoader(fetch),{CartPanel}=x.load('src/components/cart-panel.tsx');
+ let tree;
+ await Renderer.act(async()=>{tree=Renderer.create(React.createElement(CartPanel,{
+  cartItems:[{id:'bar',name:'Barre',location:'10',price:2.50,quantity:4,orderQuantity:1}],
+  onUpdateQuantity(){},onRemoveItem(){},onPurchase(){},onClearCart(){},
+ }));});
+ t.after(()=>Renderer.act(()=>tree.unmount()));
+ const promo=tree.root.find(n=>typeof n.props.onApply==='function');
+ await Renderer.act(()=>promo.props.onApply({kind:'promo',promoId:'gift',code:'CREDIT',discountType:'fixed',discountValue:5,creditBalanceCents:500}));
+ assert.match(JSON.stringify(tree.toJSON()),/Solde prévu après achat/);
+ const checkout=tree.root.findAllByType('button').find(n=>text(n).includes('Utiliser mon crédit'));
+ await Renderer.act(async()=>{await checkout.props.onClick();});
+ const deadline=Date.now()+8000;
+ while(!receiptRequested && Date.now()<deadline) await Renderer.act(async()=>{await delay(100);});
+ assert.equal(receiptRequested,true);
+ const {ReceiptPrompt}=x.load('src/components/receipt-prompt.tsx');
+ assert.match(tree.root.findByType(ReceiptPrompt).props.balanceMessage,/Solde restant.*2,50/);
+});

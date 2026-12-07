@@ -15,6 +15,7 @@ export interface AppliedPromo {
   discountType: 'percent' | 'fixed';
   discountValue: number; // percent (0-100) or dollars
   promoId: string;
+  creditBalanceCents?: number;
   // Code family. 'corporate' codes are subsidized by an employer: the
   // discount equals the employer's share and a CorporateUsage row must be
   // recorded at vend time so the company is invoiced.
@@ -95,6 +96,7 @@ export function PromoInput({
             discountType: data.discountType === 'percentage' ? 'percent' : 'fixed',
             discountValue: data.discountValue,
             promoId: data.promoId,
+            ...(data.discountType === "credit" ? {creditBalanceCents:data.balanceCents} : {}),
             kind: 'promo',
           });
         }
@@ -112,14 +114,16 @@ export function PromoInput({
 
   if (applied) {
     const label =
-      applied.discountType === 'percent'
+      applied.creditBalanceCents !== undefined
+        ? `Solde / Balance · ${(applied.creditBalanceCents / 100).toLocaleString('fr-CA',{style:'currency',currency:'CAD'})}`
+        : applied.discountType === 'percent'
         ? `-${applied.discountValue}%`
-        : `-$${(applied.discountValue / 100).toFixed(2)}`;
+        : `-$${applied.discountValue.toFixed(2)}`;
     return (
       <div className="flex w-full items-center justify-between rounded-lg border-2 border-green-500/40 bg-green-500/10 px-3 py-2">
         <div className="flex items-center gap-2 text-sm">
           <Check className="h-4 w-4 text-green-500" />
-          <span className="font-mono font-semibold">{applied.code}</span>
+          <span data-report-private className="font-mono font-semibold">{applied.code}</span>
           {applied.kind === 'corporate' && applied.companyName && (
             <span className="text-muted-foreground">· {applied.companyName}</span>
           )}
@@ -155,7 +159,7 @@ export function PromoInput({
         className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-muted-foreground/30 px-3 py-2 text-sm text-muted-foreground transition hover:border-primary hover:text-primary disabled:opacity-50"
       >
         <Tag className="h-4 w-4" />
-        Ajouter un code promo / Add a promo code
+        Code promo ou crédit / Promo or credit code
       </button>
     );
   }
@@ -168,7 +172,7 @@ export function PromoInput({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Tag className="h-6 w-6 text-orange-400" />
-              <h3 id="code-prompt-title" className="text-2xl font-bold">{corporateOnly?'Code de compte Shaka':'Code promo'} <span lang="en" className="text-xl font-medium">/ {corporateOnly?'Shaka account code':'Promo code'}</span></h3>
+              <h3 id="code-prompt-title" className="text-2xl font-bold">{corporateOnly?'Code de compte Shaka':'Code promo ou crédit'} <span lang="en" className="text-xl font-medium">/ {corporateOnly?'Shaka account code':'Promo or credit code'}</span></h3>
             </div>
             <button
               type="button"
@@ -180,7 +184,7 @@ export function PromoInput({
             </button>
           </div>
           <div className="rounded-xl border-2 border-slate-700 bg-slate-950 p-4">
-            <p className="text-3xl font-mono font-bold tracking-widest text-center min-h-[2.5rem]">
+            <p data-report-private className="text-3xl font-mono font-bold tracking-widest text-center min-h-[2.5rem]">
               {code || <span className="text-slate-600">CODE</span>}
             </p>
           </div>

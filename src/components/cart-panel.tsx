@@ -151,6 +151,43 @@ function RetailCartPanel({
   const purchaseIdRef = useRef('');
   const [supportSession,setSupportSession]=useState<string>();
   const cartSnapshotRef = useRef<CartItem[]>([]);
+  const [finalCreditBalance,setFinalCreditBalance]=useState<number | null>(null);
+  const creditCode=appliedPromo?.creditBalanceCents !== undefined ? appliedPromo.code : undefined;
+  useEffect(()=>{
+    if(creditCode && paymentState==='idle' && cartItems.length===0) setAppliedPromo(null);
+  },[creditCode,paymentState,cartItems.length]);
+  const showCreditReceipt=!!creditCode && (paymentState==='success_normal' || paymentState==='vend_failed');
+  useEffect(()=>{
+    if(!showCreditReceipt || !supportSession) return;
+    const abort=new AbortController();
+    let timer:ReturnType<typeof setTimeout>;
+    async function refresh(){
+      try {
+        const response=await fetch('/api/machine/corporate/validate',{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({code:creditCode,balanceSessionId:supportSession}),signal:abort.signal});
+        const result=await response.json();
+        if(!abort.signal.aborted && response.ok && result.ok && Number.isSafeInteger(result.balanceCents) && result.balanceCents>=0){
+          setFinalCreditBalance(result.balanceCents);
+          return;
+        }
+      } catch { /* The Pi may still be transmitting the confirmed deliveries. */ }
+      if(!abort.signal.aborted) timer=setTimeout(refresh,2000);
+    }
+    void refresh();
+    return ()=>{abort.abort();clearTimeout(timer);};
+  },[showCreditReceipt,supportSession,creditCode]);
+  let balanceMessage: string | undefined;
+  if (showCreditReceipt && appliedPromo?.creditBalanceCents !== undefined) {
+    if (finalCreditBalance !== null) {
+      balanceMessage = `Solde restant / Remaining credit · ${cartMoney.format(finalCreditBalance / 100)}`;
+    } else if (paymentState === 'success_normal') {
+      const purchased = cartPricing(cartSnapshotRef.current, appliedPromo);
+      const estimate = (appliedPromo.creditBalanceCents - purchased.discountCents) / 100;
+      balanceMessage = `Solde estimé / Estimated balance · ${cartMoney.format(estimate)}`;
+    } else {
+      balanceMessage = 'Vérification du solde du crédit… / Checking credit balance…';
+    }
+  }
   // True when the current vend is fully employer-subsidized (total = 0): no
   // Stripe Terminal payment is taken, we dispense directly.
   const freeVendRef = useRef(false);
@@ -192,7 +229,7 @@ function RetailCartPanel({
     setDispensingItem('');
     setSettlementMessage('');setReaderRefund(undefined);
     setReceiptDismissed(false);setReportOpen(false);
-    setAppliedPromo(null);
+    setAppliedPromo(null);setFinalCreditBalance(null);
     handledRef.current = false;
     cartSnapshotRef.current = [];
     freeVendRef.current = false;
@@ -754,6 +791,7 @@ function RetailCartPanel({
             <p className="text-4xl font-bold text-green-400">
               Transaction réussie ! / Payment successful!
             </p>
+            {balanceMessage && <p role="status" className="text-2xl font-bold text-green-300">{balanceMessage}</p>}
             <p className="text-xl text-white/80">Merci pour votre achat / Thank you for your purchase</p>
           </div>
           {doorStep==='closed'||doorStep==='customer_received'?<FridgeDoorPrompt phase={doorStep}/>:<div className="mt-12 flex flex-col items-center gap-4 text-white">
@@ -769,6 +807,7 @@ function RetailCartPanel({
           <ReceiptPrompt
             vendApiBase={getVendApiBase()}
             sessionId={purchaseIdRef.current}
+            balanceMessage={balanceMessage}
             onDone={() => setReceiptDismissed(true)} onExpire={returnToCatalog}
           />
         )}
@@ -780,6 +819,7 @@ function RetailCartPanel({
             <p className="text-3xl font-bold text-orange-400">
               Distribution échouée / Delivery failed
             </p>
+            {balanceMessage && <p role="status" className="text-xl font-bold text-green-300">{balanceMessage}</p>}
             {!settlementMessage && paymentError && (
               <p className="text-xl text-center text-orange-300 max-w-lg">
                 {paymentError}
@@ -916,9 +956,13 @@ function RetailCartPanel({
                     <span>{cartMoney.format(subtotal)}</span>
                   </div>
                   <div className="flex justify-between text-green-600 font-medium">
-                    <span data-report-private>{appliedPromo.kind==='corporate'?'Prise en charge':'Rabais'} ({appliedPromo.code})</span>
+                    <span data-report-private>{creditCode?'Crédit utilisé / Credit applied':appliedPromo.kind==='corporate'?'Prise en charge':'Rabais'} ({appliedPromo.code})</span>
                     <span>−{cartMoney.format(discount)}</span>
                   </div>
+                  {appliedPromo.creditBalanceCents !== undefined && <div className="flex justify-between">
+                    <span>Solde prévu après achat / Expected remaining credit</span>
+                    <strong>{cartMoney.format((appliedPromo.creditBalanceCents-discountCents)/100)}</strong>
+                  </div>}
                 </div>
               )}
               <div className="flex w-full justify-between font-bold text-xl">
@@ -931,7 +975,7 @@ function RetailCartPanel({
                 onClick={()=>{if(!testMode.active&&!funded&&total>0&&(funding?.onlineCheckout||funding?.corporateCodes))setChooseMethod(true);else void startPayment();}}
                 disabled={paymentState !== 'idle'||(funded&&funding?.available===false)}
               >
-                {testMode.active?'Tester le panier / Test cart':funded?'Prendre les articles · pris en charge / Collect covered items':total<=0?'Valider la commande gratuite / Confirm free order':'Passer au paiement / Checkout'}
+                {testMode.active?'Tester le panier / Test cart':funded?'Prendre les articles · pris en charge / Collect covered items':total<=0&&creditCode?'Utiliser mon crédit / Use my credit':total<=0?'Valider la commande gratuite / Confirm free order':'Passer au paiement / Checkout'}
               </Button>
               <Button variant="outline" onClick={onClearCart} disabled={paymentState !== 'idle'}>
                 Vider le panier / Clear cart

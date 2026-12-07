@@ -12,6 +12,7 @@ interface ReceiptPromptProps {
   vendApiBase: string;
   sessionId: string;
   simulation?: boolean;
+  balanceMessage?: string;
   /** Called when the prompt is dismissed (either skipped or after sending) */
   onDone: () => void;
   onExpire?: () => void;
@@ -23,7 +24,7 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
-export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, onDone, onExpire = onDone }: ReceiptPromptProps) {
+export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, balanceMessage, onDone, onExpire = onDone }: ReceiptPromptProps) {
   const [phase, setPhase] = useState<Phase>('choice');
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
@@ -67,6 +68,7 @@ export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, onDo
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4">
       <div className="max-h-full w-full max-w-2xl overflow-y-auto rounded-3xl bg-slate-900 p-8 shadow-2xl">
         <CatalogCountdown onExpire={onExpire} floating/>
+        {balanceMessage && <p role="status" className="mb-4 text-center text-xl font-bold text-green-300">{balanceMessage}</p>}
         {simulation && <p className="mb-4 text-center font-bold text-amber-300">Reçu de test — aucune vente réelle</p>}
         {phase === 'choice' && (
           <div className="flex flex-col items-center gap-6 text-white">
