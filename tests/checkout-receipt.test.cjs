@@ -69,6 +69,7 @@ test('zero-price fridge checkout retains its purchase identity through closing a
  assert.ok([...prompts].some(p=>p.includes('Porte du frigo bien fermée.') && p.includes('Fridge door closed.') && !p.includes('Pringles')));
  assert.equal(calls.filter(c=>c.url.endsWith('/fridge/access')).length,1);
  assert.equal(tree.root.findAllByType(ReceiptPrompt).length,1,'Receipt offered after a confirmed door cycle');
+ assert.ok(button('Un problème ? / Report a problem'),'Bilingual help is visible while choosing a receipt');
  assert.equal(clears,0,'Cart must survive until the receipt question is answered');
  assert.equal(calls.filter(c=>c.url.endsWith('/stripe/pay')).length,0);
  assert.equal(calls.find(c=>c.url.endsWith('/fridge/access')).body.sessionId,'free-fridge-123');

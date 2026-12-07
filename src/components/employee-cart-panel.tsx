@@ -2,6 +2,7 @@
 import { CatalogCountdown } from './catalog-countdown';
 import { SettlementNotice } from "./settlement-notice";
 import {FridgeDoorPrompt} from './fridge-door-prompt';
+import {CustomerHelp} from './customer-help';
 import {SupportContact} from './support-contact';
 import {fridgeAccessTimeoutMs,pendingDoorStep,type DoorStep} from '@/lib/fridge-instructions';
 import {refundMessage} from '@/lib/payment-settlement';
@@ -41,7 +42,7 @@ export function EmployeeCartPanel({cartItems,onRemoveItem,onUpdateQuantity,onCle
    onClearCart();
  }
  function close(){if(busy||pending)return;setDoorStep(null);if(stage==='done')onClearCart();setOpen(false);setCode('');setQuote(null);setError('');setStage('code');}
- function clearPending(){sessionStorage.removeItem(pendingKey);setPending('');window.dispatchEvent(new Event('shaka:employee-session'));}
+ function clearPending(){if(pending)setHelpSession(pending);sessionStorage.removeItem(pendingKey);setPending('');window.dispatchEvent(new Event('shaka:employee-session'));}
  async function prepare(){if(working.current)return;const epoch=dialogEpoch.current;working.current=true;setBusy(true);setError('');const id='emp-'+crypto.randomUUID();setHelpSession(id);try{const d=await call('employee/prepare',{id,code,items:cartItems.map(i=>({productId:i.id,qty:i.orderQuantity,price:productSellingCents(i)}))});if(epoch!==dialogEpoch.current)return;setQuote(d);setCode('');setStage('quote');}catch(e){if(epoch===dialogEpoch.current)setError((e as Error).message);}finally{working.current=false;setBusy(false);}}
  async function cancel(id=pending){cancelled.current=true;setError('');try{await call('employee/cancel',{id});clearPending();setStage('done');setMessage('Retrait annulé.');}catch(e){setStage('review');setError((e as Error).message);}}
  async function finishPayment(id:string){const end=Date.now()+190000;while(alive.current&&Date.now()<end){const result=await call('employee/finish',{id});if(!result.pending)return result;setStage('dispensing');setMessage(refundMessage(result.refund)||result.message||'Règlement en cours. / Processing payment.');await delay(1000);}throw Error('Remboursement non confirmé : contactez le responsable de la machine.');}
@@ -118,6 +119,7 @@ export function EmployeeCartPanel({cartItems,onRemoveItem,onUpdateQuantity,onCle
  {photoMissing&&stage!=='code'&&<p className="text-sm text-amber-600">Photo indisponible — le retrait est enregistré avec cette mention.</p>}
  {stage==='waiting'&&pending&&<button className="rounded-lg border px-4 py-3" onClick={()=>void cancel()}>Annuler avant la distribution</button>}
  {stage==='review'&&pending&&<div className="space-y-3"><p className="text-sm text-muted-foreground">Aucune nouvelle distribution ne sera lancée. Le responsable peut vérifier ce retrait dans Fleet.</p><div className="flex flex-wrap gap-3"><button disabled={busy} className="rounded-lg border px-4 py-3" onClick={()=>void finishInterrupted()}>Clôturer selon les résultats confirmés</button><button disabled={busy} className="rounded-lg border px-4 py-3" onClick={()=>void cancel()}>Annuler si rien n’a été distribué</button></div></div>}
+ {stage==='done'&&<CustomerHelp prominent session={quote?.id||helpSession||undefined}/>}
  {!busy&&!pending&&<button className="rounded-lg border px-4 py-3" onClick={close}>{stage==='done'?'Fermer':'Retour'}</button>}
  </div></dialog></section>;
 }

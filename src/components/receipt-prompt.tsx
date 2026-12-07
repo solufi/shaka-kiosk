@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerHelp } from './customer-help';
 import { CatalogCountdown } from './catalog-countdown';
 import { useState, useEffect, useRef } from 'react';
 import { Mail, X, CheckCircle2, Loader2, Send } from 'lucide-react';
@@ -64,7 +65,7 @@ export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, onDo
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4">
-      <div className="w-full max-w-2xl rounded-3xl bg-slate-900 p-8 shadow-2xl">
+      <div className="max-h-full w-full max-w-2xl overflow-y-auto rounded-3xl bg-slate-900 p-8 shadow-2xl">
         <CatalogCountdown onExpire={onExpire} floating/>
         {simulation && <p className="mb-4 text-center font-bold text-amber-300">Reçu de test — aucune vente réelle</p>}
         {phase === 'choice' && (
@@ -92,6 +93,7 @@ export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, onDo
                 Oui, par courriel
               </button>
             </div>
+            {!simulation && <CustomerHelp prominent session={sessionId}/>}
           </div>
         )}
 
@@ -99,7 +101,7 @@ export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, onDo
           <div className="flex flex-col gap-4 text-white">
             <h2 className="text-2xl font-bold text-center">Votre adresse courriel</h2>
             <div className="rounded-xl border-2 border-slate-700 bg-slate-950 p-4">
-              <p className="text-2xl font-mono break-all min-h-[2rem]">
+              <p data-report-private className="text-2xl font-mono break-all min-h-[2rem]">
                 {email || <span className="text-slate-500">exemple@email.com</span>}
               </p>
             </div>
@@ -139,7 +141,7 @@ export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, onDo
           <div className="flex flex-col items-center gap-4 py-8 text-white">
             <CheckCircle2 className="h-20 w-20 text-green-400" />
             <p className="text-2xl font-bold text-green-400">Demande de reçu enregistrée</p>
-            <p className="text-lg text-white/70">Le reçu sera transmis à {email}</p>
+            <p data-report-private className="text-lg text-white/70">Le reçu sera transmis à {email}</p>
           </div>
         )}
 
@@ -148,7 +150,7 @@ export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, onDo
             <X className="h-20 w-20 text-red-500" />
             <p className="text-2xl font-bold text-red-400">Échec de l'envoi</p>
             {errorMsg && <p className="text-white/70 text-center">{errorMsg}</p>}
-            <p className="text-center"><SupportContact/></p>
+            <p className="text-center"><SupportContact prominent session={sessionId}/></p>
             <div className="mt-4 flex gap-3">
               <button
                 type="button"

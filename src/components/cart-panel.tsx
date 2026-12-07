@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { PromoInput, type AppliedPromo } from './promo-input';
 import { PaymentMethodButton } from './payment-method-button';
+import { CustomerHelp } from './customer-help';
 import { ReceiptPrompt } from './receipt-prompt';
 import {reportLocalAttempt} from '@/lib/report-local-attempt';
 import { SupportContact } from './support-contact';
@@ -130,11 +131,12 @@ function RetailCartPanel({
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [doorStep,setDoorStep]=useState<DoorStep|null>(null);
   const [showReceipt,setShowReceipt]=useState(false);
+  const [reportOpen,setReportOpen]=useState(false);
   useEffect(()=>{
-    if(doorStep!=='closed' && doorStep!=='customer_received')return;
+    if(reportOpen || (doorStep!=='closed' && doorStep!=='customer_received'))return;
     const timer=setTimeout(()=>setShowReceipt(true),3000);
     return ()=>clearTimeout(timer);
-  },[doorStep]);
+  },[doorStep,reportOpen]);
   const [settlementMessage, setSettlementMessage] = useState('');
   const [dispensingItem, setDispensingItem] = useState<string>('');
   const [placeholderImages, setPlaceholderImages] = useState<PlaceholderImage[]>([]);
@@ -188,7 +190,7 @@ function RetailCartPanel({
     setDoorStep(null);setShowReceipt(false);
     setDispensingItem('');
     setSettlementMessage('');
-    setReceiptDismissed(false);
+    setReceiptDismissed(false);setReportOpen(false);
     setAppliedPromo(null);
     handledRef.current = false;
     cartSnapshotRef.current = [];
@@ -505,13 +507,13 @@ function RetailCartPanel({
   useEffect(() => {
     if (paymentState !== 'success_normal') return;
     // After manual dismissal, briefly show the pickup confirmation.
-    if (!receiptDismissed) return;
+    if (!receiptDismissed || reportOpen) return;
     const timer = setTimeout(() => {
       onClearCart();
       resetPayment();
     }, SUCCESS_DISPLAY_MS);
     return () => clearTimeout(timer);
-  }, [paymentState, onClearCart, resetPayment, receiptDismissed]);
+  }, [paymentState, onClearCart, resetPayment, receiptDismissed, reportOpen]);
 
   const closeErrorNotice = useCallback(() => {
     if (paymentState === 'vend_failed' || !freeVendRef.current) onClearCart();
@@ -625,14 +627,14 @@ function RetailCartPanel({
   }, [paymentState, handlePaymentSuccess]);
 
   useEffect(() => {
-    if (paymentState === 'denied' || paymentState === 'timeout') {
+    if (!reportOpen && (paymentState === 'denied' || paymentState === 'timeout')) {
       const timer = setTimeout(() => {
         if (paymentState === 'timeout') setPaymentError('Délai expiré. / Payment timed out.');
         handlePaymentFailed();
       }, 3000);
       return () => clearTimeout(timer);
     }
-  }, [paymentState, handlePaymentFailed]);
+  }, [paymentState, handlePaymentFailed, reportOpen]);
 
   const countdownPhase = paymentState === 'checking_start' ? 'starting'
     : ['denied','timeout','vend_failed','payment_ended'].includes(paymentState) ? 'result'
@@ -756,6 +758,8 @@ function RetailCartPanel({
             <p className="text-2xl font-semibold">Récupérez votre achat au bas de la machine / Collect your purchase at the bottom</p>
             <ArrowDown className="h-32 w-32 text-green-400 animate-bounce" />
           </div>}
+          {(receiptDismissed || (doorStep && !showReceipt)) &&
+            <CustomerHelp prominent session={supportSession} onOpenChange={setReportOpen}/>}
         </div>
       )}
 
@@ -784,7 +788,7 @@ function RetailCartPanel({
                 {settlementMessage || (freeVendRef.current?'Aucun paiement n’a été effectué.':'Le statut de votre paiement sera vérifié')}
               </p>
             </div>
-            <SupportContact session={supportSession}/>
+            <SupportContact prominent onOpenChange={setReportOpen} session={supportSession}/>
             <Button variant="secondary" onClick={closeErrorNotice}>Fermer / Close</Button>
           </div>
         </div>
@@ -805,7 +809,7 @@ function RetailCartPanel({
             <p className="text-xl text-white/70">
               {freeVendRef.current && <span className="block">Aucun paiement n’a été effectué.</span>}
             </p>
-            <SupportContact session={supportSession}/>
+            <SupportContact prominent onOpenChange={setReportOpen} session={supportSession}/>
             {paymentState === 'payment_ended' && <Button variant="secondary" onClick={closeErrorNotice}>Fermer / Close</Button>}
           </div>
         </div>
