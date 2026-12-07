@@ -2,7 +2,7 @@
 import { CatalogCountdown } from './catalog-countdown';
 import { SettlementNotice } from "./settlement-notice";
 import {QRCodeSVG} from 'qrcode.react';
-import { refundMessage, settlePayment } from '@/lib/payment-settlement';
+import { refundMessage, settlePayment, type RefundDetails } from '@/lib/payment-settlement';
 import {fridgeAccessTimeoutMs,pendingDoorStep,type DoorStep} from '@/lib/fridge-instructions';
 import {FridgeDoorPrompt} from './fridge-door-prompt';
 import {cartPricing,productSellingCents,productDepositCents} from '@/lib/cart-pricing';
@@ -137,6 +137,7 @@ function RetailCartPanel({
     const timer=setTimeout(()=>setShowReceipt(true),3000);
     return ()=>clearTimeout(timer);
   },[doorStep,reportOpen]);
+  const [readerRefund,setReaderRefund]=useState<RefundDetails>();
   const [settlementMessage, setSettlementMessage] = useState('');
   const [dispensingItem, setDispensingItem] = useState<string>('');
   const [placeholderImages, setPlaceholderImages] = useState<PlaceholderImage[]>([]);
@@ -189,7 +190,7 @@ function RetailCartPanel({
     setPaymentError(null);
     setDoorStep(null);setShowReceipt(false);
     setDispensingItem('');
-    setSettlementMessage('');
+    setSettlementMessage('');setReaderRefund(undefined);
     setReceiptDismissed(false);setReportOpen(false);
     setAppliedPromo(null);
     handledRef.current = false;
@@ -322,8 +323,9 @@ function RetailCartPanel({
     // A free vend has no Stripe Terminal session to capture/cancel.
     if (!free) {
       try {
-        const settled = await settlePayment(base, sessionId, message => { if (current()) setSettlementMessage(message); });
+        const settled = await settlePayment(base, sessionId, (message,refund) => { if (current()) {setSettlementMessage(message);setReaderRefund(refund);} });
         if (!current()) return;
+        setReaderRefund(settled.session);
         setSettlementMessage(refundMessage(settled.session));
       } catch (err) {
         if (!current()) return;
@@ -734,8 +736,8 @@ function RetailCartPanel({
       {paymentState === 'dispensing' && (
         <div className={doorStep ? 'pickup-screen z-50' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/80'}>
           <div className={doorStep ? 'pickup-screen-content' : 'flex max-h-full flex-col items-center gap-6 overflow-y-auto p-4 text-white'}>
-            {settlementMessage && <SettlementNotice message={settlementMessage} />}
-            {doorStep ? <FridgeDoorPrompt phase={doorStep} sessionId={purchaseIdRef.current} items={cartSnapshotRef.current.filter(i => i.useRelay).map(i => ({productId: i.id, name: i.name, qty: i.orderQuantity}))}/> : !settlementMessage && <Package className="h-24 w-24 animate-pulse text-blue-400" />}
+            {settlementMessage && <SettlementNotice message={settlementMessage} refund={readerRefund} />}
+            {doorStep && !settlementMessage ? <FridgeDoorPrompt phase={doorStep} sessionId={purchaseIdRef.current} items={cartSnapshotRef.current.filter(i => i.useRelay).map(i => ({productId: i.id, name: i.name, qty: i.orderQuantity}))}/> : !settlementMessage && <Package className="h-24 w-24 animate-pulse text-blue-400" />}
             {!doorStep && !settlementMessage && <p className="text-3xl font-bold">Distribution en cours… / Dispensing…</p>}
             {!doorStep && !settlementMessage && dispensingItem && (
               <p role="status" className="px-6 text-center text-2xl font-semibold">{dispensingItem}</p>

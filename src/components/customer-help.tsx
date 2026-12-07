@@ -1,4 +1,5 @@
 'use client';
+import {RefundReaderPrompt} from './refund-reader-prompt';
 import { CatalogCountdown } from './catalog-countdown';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {VirtualKeyboard} from './virtual-keyboard';
@@ -15,6 +16,20 @@ export function CustomerHelp({inline=false,prominent=false,session,onOpenChange}
   const [english,setEnglish]=useState(false);
   const [reason,setReason]=useState<ReportReason>();
   const [status,setStatus]=useState<Status>('choose');
+  const [refund,setRefund]=useState<{state:string;amount?:number;location?:string}>();
+  const requestRefund=async (action:'terminal'|'status',report:string)=>{
+    try{
+      const response=await fetch('/api/customer-reports/refund',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action,report}),signal:AbortSignal.timeout(55000)});
+      const result=await response.json();
+      if(id.current===report)setRefund(result);
+    }catch{if(id.current===report)setRefund({state:'review'});}
+  };
+  useEffect(()=>{
+    if(!open || !refund || !['pending','requested','processing'].includes(refund.state))return;
+    const timer=setTimeout(()=>void requestRefund('status',id.current),3500);
+    return ()=>clearTimeout(timer);
+  },[open,refund]);
   const [comment,setComment]=useState('');
   const [contact,setContact]=useState('');
   const [keyboard,setKeyboard]=useState<'comment'|'contact'|null>(null);
@@ -33,15 +48,15 @@ export function CustomerHelp({inline=false,prominent=false,session,onOpenChange}
   const locked=status==='sending'||status==='error';
   const done=status==='sent'||status==='queued';
   useEffect(()=>{
-    if(!open || !done)return;
+    if(!open || !done || refund && ['checking','pending','requested','processing'].includes(refund.state))return;
     const timer=setTimeout(close,12000);
     return ()=>clearTimeout(timer);
-  },[open,done,close]);
+  },[open,done,close,refund]);
 
   function changeOpen(next:boolean){
     if(sending.current)return;
     if(next){
-      setComment('');setContact('');setKeyboard(null);
+      setRefund(undefined);setComment('');setContact('');setKeyboard(null);
       screenshot.current=reportScreen();
       context.current=session || (typeof document!=='undefined' ? document.querySelector<HTMLElement>('[data-help-session]')?.dataset.helpSession : undefined);
       id.current=crypto.randomUUID();setStatus('choose');setReason(undefined);setEnglish(false);
@@ -57,6 +72,9 @@ export function CustomerHelp({inline=false,prominent=false,session,onOpenChange}
         body:JSON.stringify({id:id.current,reason,session:context.current,comment:note||undefined,screenshot:image}),signal:AbortSignal.timeout(10000)});
       const result=await res.json();if(!res.ok || !result.ok)throw Error();
       setStatus(result.queued?'queued':'sent');
+      if(!result.queued && reason==='no_item' && context.current && prominent){
+        setRefund({state:'checking'});void requestRefund('terminal',id.current);
+      }
     } catch {setStatus('error');}
     finally {sending.current=false;}
   }
@@ -74,13 +92,19 @@ export function CustomerHelp({inline=false,prominent=false,session,onOpenChange}
         <DialogTitle>{english?'Report a problem':'Signaler un problème'}</DialogTitle>
         <Button variant="outline" size="sm" disabled={status==='sending'} onClick={()=>setEnglish(!english)}>{english?'Français':'English'}</Button>
       </div>
-      {open && <CatalogCountdown onExpire={close}/>}
+      {open && <CatalogCountdown key={refund?.state==='pending'?'reader':'report'} onExpire={close}/>}
       <DialogDescription>{done
         ? english?'Reference '+id.current.slice(0,8).toUpperCase():'Référence '+id.current.slice(0,8).toUpperCase()
         : english?'What happened at this machine?':'Quel problème avez-vous rencontré sur cette machine ?'}</DialogDescription>
       {done ? <><p role="status">{status==='sent'
         ? english?'Thank you. Shaka has received your report.':'Merci. Shaka a reçu votre signalement.'
         : english?'Saved on this machine. Your report will be sent when the connection returns.':'Votre signalement est enregistré sur cette machine. Il sera transmis dès que la connexion le permettra.'}</p>
+        {refund?.state==='pending' && Number(refund.amount)>0?<RefundReaderPrompt amount={refund.amount!} location={refund.location}/>:refund&&<p role="status" className="rounded-lg border p-3 text-lg font-semibold">{
+          refund.state==='refunded'?'Remboursement confirmé / Refund confirmed · '+((refund.amount||0)/100).toFixed(2)+' $':
+          refund.state==='transferred'?'Virement Interac déjà inscrit / Interac e-Transfer already recorded':
+          refund.state==='no_balance'?'Aucun montant à rembourser / No amount due':
+          ['checking','processing','requested'].includes(refund.state)?'Vérification du remboursement… / Checking your refund…':
+          'Shaka vérifiera votre remboursement. / Shaka will review your refund.'}</p>}
         <Button onClick={close}>{english?'Close':'Fermer'}</Button></>
       : <><fieldset disabled={locked} className="grid gap-2">
           <legend className="sr-only">{english?'Select a problem':'Choisir un motif'}</legend>
@@ -107,7 +131,7 @@ export function CustomerHelp({inline=false,prominent=false,session,onOpenChange}
         </div>
         {status==='error'&&<p role="alert">{english?'Confirmation unavailable. You can retry or email Shaka.':'Confirmation indisponible. Vous pouvez réessayer ou écrire à Shaka.'}</p>}
         <Button disabled={status==='sending'||!reason||!validContact||note.length>1000} onClick={()=>void send()}>{status==='sending'
-          ? english?'Sending…':'Envoi en cours…' : english?'Send report':'Envoyer le signalement'}</Button></>}
+          ? english?'Sending…':'Envoi en cours…' : reason==='no_item' && prominent && context.current ? (english?'Send and check my refund':'Envoyer et vérifier mon remboursement') : english?'Send report':'Envoyer le signalement'}</Button></>}
       <p className="text-sm text-muted-foreground"><span lang="fr-CA">Vous pouvez aussi nous écrire.</span>{' '}
         <span lang="en-CA">You can also email us.</span>{' '}<strong>info@shakadistribution.ca</strong></p>
     </DialogContent>
