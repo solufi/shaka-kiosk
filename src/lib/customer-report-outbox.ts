@@ -17,7 +17,7 @@ export function queueReport(id:string,reason:ReportReason,session?:string,eviden
   fs.mkdirSync(directory(),{recursive:true,mode:0o700});
   if (isQueued(id)) {
     const previous:Entry=JSON.parse(fs.readFileSync(filename(id),'utf8'));
-    if(previous.reason!==reason || previous.machine!==machine) throw Error('Report identity conflict');
+    if(previous.reason!==reason || previous.machine!==machine || previous.session!==session) throw Error('Report identity conflict');
     return;
   }
   const temp=path.join(directory(),randomUUID()+'.tmp');

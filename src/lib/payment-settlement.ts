@@ -1,4 +1,4 @@
-type RefundDetails = {
+export type RefundDetails = {
   refund_amount?: number;
   is_interac?: boolean;
   refund_card_presented?: boolean;
@@ -39,7 +39,7 @@ export function refundMessage(refund?: RefundDetails): string {
 
 /** Keep the customer at the reader until the agent confirms the final bank amount. */
 export async function settlePayment(
-  base: string, sessionId: string, pending: (message:string)=>void,
+  base: string, sessionId: string, pending: (message:string, refund?:RefundDetails)=>void,
   fetcher: typeof fetch = fetch, now: ()=>number = Date.now,
   pause: ()=>Promise<void> = ()=>new Promise(resolve=>setTimeout(resolve,1000)),
 ) {
@@ -56,7 +56,7 @@ export async function settlePayment(
       if (!result.session?.settlement_complete) throw new Error('Règlement non confirmé');
       return result;
     }
-    pending(refundMessage(result.session) || result.message || 'Règlement en cours. / Processing payment.');
+    pending(refundMessage(result.session) || result.message || 'Règlement en cours. / Processing payment.',result.session);
     await pause();
   } while (now() < deadline);
   throw new Error('Remboursement non confirmé. Veuillez contacter le service client.');
