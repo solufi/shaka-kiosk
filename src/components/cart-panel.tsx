@@ -971,7 +971,7 @@ function RetailCartPanel({
                 </div>
               )}
               <div className="flex w-full justify-between font-bold text-xl">
-                <span>{funded?'À payer par vous':'Total'}</span>
+                <span>{funded?'À payer par vous':creditCode?'Reste à payer / Amount due':'Total'}</span>
                 <span>{cartMoney.format(total)}</span>
               </div>
               <Button
