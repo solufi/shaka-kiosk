@@ -1,5 +1,6 @@
 'use client';
 
+import { PurchaseRating } from './purchase-rating';
 import { CustomerHelp } from './customer-help';
 import { CatalogCountdown } from './catalog-countdown';
 import { useState, useEffect, useRef } from 'react';
@@ -66,36 +67,26 @@ export function ReceiptPrompt({ vendApiBase, sessionId, simulation = false, bala
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-4">
-      <div className="max-h-full w-full max-w-2xl overflow-y-auto rounded-3xl bg-slate-900 p-8 shadow-2xl">
+      <div className="max-h-full w-full max-w-3xl overflow-y-auto rounded-3xl border border-slate-700 bg-slate-900 px-6 py-5 shadow-2xl">
         <CatalogCountdown onExpire={onExpire} floating/>
         {balanceMessage && <p role="status" className="mb-4 text-center text-xl font-bold text-green-300">{balanceMessage}</p>}
         {simulation && <p className="mb-4 text-center font-bold text-amber-300">Reçu de test — aucune vente réelle</p>}
         {phase === 'choice' && (
-          <div className="flex flex-col items-center gap-6 text-white">
-            <Mail className="h-20 w-20 text-blue-400" />
-            <h2 className="text-3xl font-bold">Voulez-vous un reçu ?</h2>
-            <p className="text-lg text-white/70 text-center">
-              Recevez le détail de votre transaction par courriel
-            </p>
-            <div className="mt-4 grid w-full grid-cols-2 gap-4">
-              <button
-                type="button"
-                onClick={onDone}
-                className="flex flex-col items-center gap-2 rounded-2xl border-2 border-slate-600 bg-slate-800 px-8 py-6 text-xl font-semibold transition hover:bg-slate-700 active:scale-95"
-              >
-                <X className="h-8 w-8 text-slate-400" />
-                Non merci
-              </button>
-              <button
-                type="button"
-                onClick={() => setPhase('enter_email')}
-                className="flex flex-col items-center gap-2 rounded-2xl border-2 border-blue-500 bg-blue-600 px-8 py-6 text-xl font-semibold transition hover:bg-blue-500 active:scale-95"
-              >
-                <Mail className="h-8 w-8" />
-                Oui, par courriel
-              </button>
+          <div className="flex flex-col items-start gap-3 text-white">
+            <div className="rounded-xl bg-blue-950 px-3 py-2 text-blue-300"><Mail size={30}/></div>
+            <div><h2 className="text-3xl font-bold">Voulez-vous un reçu ?</h2>
+              <p lang="en" className="text-xl text-slate-300">Would you like a receipt?</p></div>
+            <div className="mb-1 grid w-full grid-cols-2 gap-3">
+              <button type="button" onClick={onDone} className="flex min-h-16 items-center justify-center gap-3 rounded-xl border border-slate-500 bg-slate-800 px-2 py-2 text-left">
+                <X size={24}/><span><strong className="block text-xl">Non merci</strong><span lang="en">No thanks</span></span></button>
+              <button type="button" onClick={()=>setPhase('enter_email')} className="flex min-h-16 items-center justify-center gap-3 rounded-xl border border-blue-400 bg-blue-600 px-2 py-2 text-left">
+                <Mail size={24}/><span><strong className="block text-xl">Oui, par courriel</strong><span lang="en">Yes, by email</span></span></button>
             </div>
-            {!simulation && <CustomerHelp prominent session={sessionId}/>}
+            <PurchaseRating key={sessionId} base={vendApiBase} session={sessionId} simulation={simulation}/>
+            {!simulation && <div className="w-full text-center [&_button]:max-w-full"><CustomerHelp prominent session={sessionId}/></div>}
+            <div className="w-full text-center leading-snug"><p>Vous aimeriez d’autres produits ? Envoyez-nous vos suggestions.</p>
+              <p lang="en" className="text-sm text-slate-300">Is there a product you’d like to see? Send us your suggestions.</p>
+              <p className="mt-1 text-lg font-bold text-blue-300">info@shakadistribution.ca</p></div>
           </div>
         )}
 

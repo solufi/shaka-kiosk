@@ -34,6 +34,7 @@ test('zero-price fridge checkout retains its purchase identity through closing a
    polls++;
    return reply(polls<=2 ? {ok:true,pending:true,phase:polls===1?'awaiting_open':'awaiting_close'} : {ok:true,accessCompleted:true});
   }
+  if(url.endsWith('/purchase/rating'))return reply({ok:true,stars:4});
   if(url.endsWith('/receipt/send'))return reply({ok:true});
   throw Error('Unexpected request: '+url);
  };
@@ -70,6 +71,9 @@ test('zero-price fridge checkout retains its purchase identity through closing a
  assert.equal(calls.filter(c=>c.url.endsWith('/fridge/access')).length,1);
  assert.equal(tree.root.findAllByType(ReceiptPrompt).length,1,'Receipt offered after a confirmed door cycle');
  assert.ok(button('Un problème ? / Report a problem'),'Bilingual help is visible while choosing a receipt');
+ await Renderer.act(async()=>{tree.root.findByProps({'aria-label':'4 sur 5 / 4 out of 5'}).props.onClick();});
+ assert.deepEqual(calls.find(c=>c.url.endsWith('/purchase/rating')).body,{sessionId:'free-fridge-123',stars:4});
+ assert.ok(tree.root.findAllByProps({role:'status'}).some(n=>text(n).includes('Merci pour votre avis')));
  assert.equal(clears,0,'Cart must survive until the receipt question is answered');
  assert.equal(calls.filter(c=>c.url.endsWith('/stripe/pay')).length,0);
  assert.equal(calls.find(c=>c.url.endsWith('/fridge/access')).body.sessionId,'free-fridge-123');
