@@ -3,7 +3,7 @@ import {recordAttempt} from '@/lib/kiosk-attempt-log';
 import {isReportId} from '@/lib/customer-report-reasons';
 export const dynamic = 'force-dynamic';
 const reads = new Set(['report-refund/display','employee/config','health','fridge/guidance','stripe/status','door-status','proximity/status','proximity/summary','proximity/stats/today','proximity/events','nayax/status']);
-const writes = new Set(['employee/prepare','employee/start','employee/finish','employee/cancel','purchase/free','stripe/pay','stripe/qr-link','stripe/cancel','stripe/reset','stripe/vend-result','corporate/validate','vend','fridge/access','fridge/status','fridge/confirm-pickup','receipt/send','purchase/rating']);
+const writes = new Set(['employee/prepare','employee/start','employee/finish','employee/cancel','purchase/free','stripe/pay','stripe/qr-link','stripe/cancel','stripe/reset','stripe/vend-result','corporate/validate','vend','fridge/access','fridge/status','fridge/reopen','fridge/confirm-pickup','receipt/send','purchase/rating']);
 async function proxy(request: NextRequest, ctx: {params: Promise<{path: string[]}>}) {
   const route = (await ctx.params).path.join('/');
   if (!(request.method === 'GET' ? reads : writes).has(route)) return NextResponse.json({ok:false},{status:404});

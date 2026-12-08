@@ -5,12 +5,27 @@ import { doorSteps, type DoorStep } from '@/lib/fridge-instructions';
 
 type PickupItem = { productId: string; name: string; qty: number };
 
-export function FridgeDoorPrompt({ phase, items = [], sessionId }: { phase: DoorStep; items?: PickupItem[]; sessionId?: string }) {
+export function FridgeDoorPrompt({ phase, items = [], sessionId, reopenState }: { phase: DoorStep; items?: PickupItem[]; sessionId?: string; reopenState?: string }) {
   const closed = phase === 'closed' || phase === 'customer_received';
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(false);
+  const [retry, setRetry] = useState<'idle' | 'sending' | 'requested' | 'error'>('idle');
+  const retryPhase = !!sessionId && (phase === 'customer_pickup' || phase === 'awaiting_open');
+  const retryPending = retry === 'sending' || reopenState === 'requested' || reopenState === 'pulsing';
+  async function reopen() {
+    if (!retryPhase || sending || reopenState !== 'available' || retry === 'sending' || retry === 'requested') return;
+    setRetry('sending');
+    try {
+      const response = await fetch('/api/machine/fridge/reopen', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({sessionId}), signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok || !(await response.json()).ok) throw Error();
+      setRetry('requested');
+    } catch { setRetry('error'); }
+  }
   async function confirm(received: boolean) {
-    if (!sessionId || sending) return;
+    if (!sessionId || sending || retryPending) return;
     setSending(true);
     setError(false);
     try {
@@ -52,12 +67,26 @@ export function FridgeDoorPrompt({ phase, items = [], sessionId }: { phase: Door
         <p lang="fr-CA" className="pickup-action-fr text-balance font-bold leading-tight">{fr}</p>
         <p lang="en-CA" className="pickup-action-en mt-1 text-balance font-medium leading-tight text-slate-200">{en}</p>
       </div>
+      {retryPhase && !sending && <>
+        {reopenState === 'available' && retry !== 'requested' &&
+          <div className="grid justify-items-center gap-1">
+            <p>Gardez une main sur la poignée. / Keep one hand on the handle.</p>
+            <button type="button" disabled={retryPending} onClick={() => void reopen()}
+            className="rounded-xl border-2 border-amber-300 bg-amber-300 px-6 py-3 text-xl font-bold text-slate-950">
+            <span lang="fr-CA">Réouvrir le frigo</span> / <span lang="en-CA">Reopen fridge</span>
+            </button>
+          </div>}
+        {reopenState === 'failed' || retry === 'error' ?
+          <p role="alert">Réouverture non confirmée. / Reopening unconfirmed.</p> :
+          (retry === 'requested' || retryPending || reopenState === 'spent') &&
+          <p>Tirez la poignée au déclic. / Pull the handle when it clicks.</p>}
+      </>}
       {phase === 'customer_pickup' && sessionId && <div className="grid w-full max-w-3xl gap-2">
-        <button type="button" disabled={sending} onClick={()=>void confirm(true)} className="rounded-lg bg-emerald-700 px-4 py-3 font-bold text-white">
+        <button type="button" disabled={sending || retryPending} onClick={()=>void confirm(true)} className="rounded-lg bg-emerald-700 px-4 py-3 font-bold text-white">
           <span lang="fr-CA" className="block text-2xl">J’ai tout reçu et refermé la porte</span>
           <span lang="en-CA" className="block text-xl">I received all my items and closed the door</span>
         </button>
-        <button type="button" disabled={sending} onClick={()=>void confirm(false)} className="rounded-lg border-2 border-white px-4 py-2 font-semibold text-white">
+        <button type="button" disabled={sending || retryPending} onClick={()=>void confirm(false)} className="rounded-lg border-2 border-white px-4 py-2 font-semibold text-white">
           <span lang="fr-CA" className="block text-xl">Il me manque un article</span>
           <span lang="en-CA" className="block text-lg">I’m missing an item</span>
         </button>

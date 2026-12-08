@@ -25,6 +25,7 @@ async function call(path:string,body?:object){
 export function EmployeeCartPanel({cartItems,onRemoveItem,onUpdateQuantity,onClearCart,onPurchase,config}:CartPanelProps&{config:any}){
  const [code,setCode]=useState(''),[open,setOpen]=useState(false),[quote,setQuote]=useState<Quote|null>(null),[stage,setStage]=useState<'code'|'quote'|'waiting'|'dispensing'|'done'|'review'>('code'),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[photoMissing,setPhotoMissing]=useState(false),[pending,setPending]=useState('');
  const [helpSession,setHelpSession]=useState('');
+ const [reopenState,setReopenState] = useState<string>();
  const [doorStep,setDoorStep]=useState<DoorStep|null>(null);
  const dialog=useRef<HTMLDialogElement>(null),working=useRef(false),cancelled=useRef(false),alive=useRef(true);
  useEffect(()=>{alive.current=true;const sid=sessionStorage.getItem(pendingKey);if(sid){setPending(sid);setStage('review');setError('Un retrait a été interrompu. Vérifiez son résultat avant un nouvel essai.');setOpen(true);}return()=>{alive.current=false;};},[]);
@@ -77,7 +78,7 @@ export function EmployeeCartPanel({cartItems,onRemoveItem,onUpdateQuantity,onCle
    }
    const fridge=quote.items.filter(i=>i.useRelay);
    if (fridge.length) {
-    setMessage('');setDoorStep('preparing');
+    setMessage('');setReopenState(undefined);setDoorStep('preparing');
     const access = await call('fridge/access', {
      sessionId: quote.id, paid: !start.free, items: fridge.map(i => ({productId:i.productId,qty:i.qty})),
     });
@@ -89,6 +90,7 @@ export function EmployeeCartPanel({cartItems,onRemoveItem,onUpdateQuantity,onCle
      const status = await call('fridge/status', {sessionId:quote.id});
      if (status.pending) {
       setDoorStep(pendingDoorStep(status.phase));
+      setReopenState(status.reopenState);
       continue;
      }
      if (!status.ok || !status.accessCompleted) {
@@ -116,7 +118,7 @@ export function EmployeeCartPanel({cartItems,onRemoveItem,onUpdateQuantity,onCle
  {stage==='code'&&<><label className="grid gap-2">Code employé<input aria-label="Code employé" type="password" autoComplete="off" value={code} maxLength={100} onChange={e=>setCode(e.target.value.toUpperCase())} className="rounded-lg border bg-background p-4 text-2xl"/></label><VirtualKeyboard value={code} onChange={s=>setCode(s.slice(0,100))} uppercase/><button disabled={busy||!code.trim()} onClick={()=>void prepare()} className="w-full rounded-xl bg-primary p-4 font-semibold text-primary-foreground">{busy?'Vérification…':'Valider mon code'}</button></>}
  {stage==='quote'&&quote&&<><p data-report-private>Bonjour {quote.employeeName}.</p><ul className="space-y-2">{quote.items.map(i=><li key={i.productId} className="flex justify-between gap-4 border-b py-2"><span>{i.qty} × {i.name}</span><span>{i.price?money(i.price*i.qty):'Fourni par l’entreprise'}</span></li>)}</ul><p className="text-2xl font-semibold">À payer : {money(quote.totalCents)}</p><p className="text-sm text-muted-foreground">Une photo externe sera prise au démarrage. Pour le frigo, prenez uniquement la quantité sélectionnée. {quote.totalCents>0?'Le paiement doit être autorisé avant la distribution.':''}</p><button disabled={busy} onClick={()=>void start()} className="w-full rounded-xl bg-primary p-4 font-semibold text-primary-foreground">{quote.totalCents?'Confirmer et payer au terminal':'Confirmer le retrait gratuit'}</button></>}
  {message&&['waiting','dispensing','done'].includes(stage)&&<SettlementNotice message={message} refund={stage==='dispensing'?readerRefund:undefined} />}
- {doorStep&&!(stage==='dispensing'&&readerRefund?.refund_amount)&&['dispensing','done','review'].includes(stage)&&<FridgeDoorPrompt phase={doorStep} sessionId={quote?.id} items={quote?.items.filter(i=>i.useRelay)}/>}
+ {doorStep&&!(stage==='dispensing'&&readerRefund?.refund_amount)&&['dispensing','done','review'].includes(stage)&&<FridgeDoorPrompt key={quote?.id} phase={doorStep} reopenState={reopenState} sessionId={quote?.id} items={quote?.items.filter(i=>i.useRelay)}/>}
  {photoMissing&&stage!=='code'&&<p className="text-sm text-amber-600">Photo indisponible — le retrait est enregistré avec cette mention.</p>}
  {stage==='waiting'&&pending&&<button className="rounded-lg border px-4 py-3" onClick={()=>void cancel()}>Annuler avant la distribution</button>}
  {stage==='review'&&pending&&<div className="space-y-3"><p className="text-sm text-muted-foreground">Aucune nouvelle distribution ne sera lancée. Le responsable peut vérifier ce retrait dans Fleet.</p><div className="flex flex-wrap gap-3"><button disabled={busy} className="rounded-lg border px-4 py-3" onClick={()=>void finishInterrupted()}>Clôturer selon les résultats confirmés</button><button disabled={busy} className="rounded-lg border px-4 py-3" onClick={()=>void cancel()}>Annuler si rien n’a été distribué</button></div></div>}

@@ -129,6 +129,7 @@ function RetailCartPanel({
     : readerLocation ? `at the card reader on ${readerLocation}` : 'at the card reader';
   const ReaderArrow = readerIsOnLeft ? ArrowLeft : ArrowRight;
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [reopenState,setReopenState] = useState<string>();
   const [doorStep,setDoorStep]=useState<DoorStep|null>(null);
   const [showReceipt,setShowReceipt]=useState(false);
   const [reportOpen,setReportOpen]=useState(false);
@@ -317,6 +318,7 @@ function RetailCartPanel({
     const fridgeItems = cartItems.filter(item => item.useRelay);
     if (current() && safeToOpenFridge && fridgeItems.length) {
       let failureStep: DoorStep = 'unknown';
+      setReopenState(undefined);
       setDoorStep('preparing');
       try {
         const response = await fetch(`${base}/fridge/access`, {
@@ -334,7 +336,10 @@ function RetailCartPanel({
           const res = await fetch(`${base}/fridge/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId }) });
           const status = await res.json();
           if (res.ok && status.ok && status.pending) {
-            if (current()) setDoorStep(pendingDoorStep(status.phase));
+            if (current()) {
+              setDoorStep(pendingDoorStep(status.phase));
+              setReopenState(status.reopenState);
+            }
             continue;
           }
           if (!res.ok || !status.ok || !status.accessCompleted) {
@@ -774,7 +779,7 @@ function RetailCartPanel({
         <div className={doorStep ? 'pickup-screen z-50' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/80'}>
           <div className={doorStep ? 'pickup-screen-content' : 'flex max-h-full flex-col items-center gap-6 overflow-y-auto p-4 text-white'}>
             {settlementMessage && <SettlementNotice message={settlementMessage} refund={readerRefund} />}
-            {doorStep && !settlementMessage ? <FridgeDoorPrompt phase={doorStep} sessionId={purchaseIdRef.current} items={cartSnapshotRef.current.filter(i => i.useRelay).map(i => ({productId: i.id, name: i.name, qty: i.orderQuantity}))}/> : !settlementMessage && <Package className="h-24 w-24 animate-pulse text-blue-400" />}
+            {doorStep && !settlementMessage ? <FridgeDoorPrompt key={purchaseIdRef.current} phase={doorStep} reopenState={reopenState} sessionId={purchaseIdRef.current} items={cartSnapshotRef.current.filter(i => i.useRelay).map(i => ({productId: i.id, name: i.name, qty: i.orderQuantity}))}/> : !settlementMessage && <Package className="h-24 w-24 animate-pulse text-blue-400" />}
             {!doorStep && !settlementMessage && <p className="text-3xl font-bold">Distribution en cours… / Dispensing…</p>}
             {!doorStep && !settlementMessage && dispensingItem && (
               <p role="status" className="px-6 text-center text-2xl font-semibold">{dispensingItem}</p>
