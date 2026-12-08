@@ -223,6 +223,28 @@ test('customer pickup requires an explicit bilingual choice tied to this sale',a
  }
 });
 
+test('reopening is limited to the active fridge pickup and sends only its session ID',async()=>{
+ const calls=[];
+ const fetch=async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,json:async()=>({ok:true})};};
+ const {FridgeDoorPrompt}=loader(root,{}, {'lucide-react':icons},{fetch,AbortSignal}).load('src/components/fridge-door-prompt.tsx');
+ const render=props=>React.createElement(FridgeDoorPrompt,props);
+ const props={phase:'customer_pickup',sessionId:'pickup-7',reopenState:'available'};
+ const tree=Renderer.create(render(props));
+ const button=()=>tree.root.findAllByType('button').find(b=>text(b).includes('Réouvrir le frigo'));
+ assert.match(text(button()), /Reopen fridge/);
+ for(const overrides of [{reopenState:undefined},{phase:'closed'},{phase:'awaiting_close'},{sessionId:undefined}]){
+  tree.update(render({...props,...overrides}));
+  assert.equal(button(),undefined);
+ }
+ tree.update(render(props));
+ await Renderer.act(async()=>{button().props.onClick();});
+ assert.deepEqual(calls,[['/api/machine/fridge/reopen',{sessionId:'pickup-7'}]]);
+ assert.equal(button(),undefined);
+ tree.update(render({...props,reopenState:'failed'}));
+ assert.match(text(tree.root.findByProps({role:'alert'})),/Réouverture non confirmée/);
+ tree.unmount();
+});
+
 test('an unattended receipt closes after 60 seconds of inactivity without sending an email',async t=>{
  const deadlines=new Map(),inputs=new EventTarget();
  const timers={
