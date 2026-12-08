@@ -3,6 +3,7 @@
 import { CatalogCountdown } from './catalog-countdown';
 import { useState, useEffect, useRef } from 'react';
 import { Tag, Check, X, Loader2 } from 'lucide-react';
+import { PromoScanner } from './promo-scanner';
 import { VirtualKeyboard } from './virtual-keyboard';
 import { SupportContact } from './support-contact';
 import { PaymentMethodButton } from './payment-method-button';
@@ -50,11 +51,12 @@ export function PromoInput({
   const [validating, setValidating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [scanning, setScanning] = useState(false);
   const generation = useRef(0);
   useEffect(() => () => { generation.current++; }, []);
   const dismiss = () => {
     generation.current++;
-    setOpen(false);setCode('');setError(null);setValidating(false);
+    setScanning(false);setOpen(false);setCode('');setError(null);setValidating(false);
   };
   const validate = async () => {
     const attempt = ++generation.current;
@@ -191,11 +193,17 @@ export function PromoInput({
           {error && (
             <p role="alert" className="text-center text-red-400 font-medium">{error}<SupportContact/></p>
           )}
-          <VirtualKeyboard value={code} onChange={(v) => setCode(v.toUpperCase())} uppercase />
+          {!corporateOnly && !validating && (scanning ? <PromoScanner
+            onRead={value => {setCode(value); setScanning(false); setError(null);}}
+            onCancel={() => setScanning(false)}/> :
+            <button type="button" className="rounded-xl border border-orange-400 p-3" onClick={()=>{setError(null); setScanning(true);}}>
+              Scanner un code QR / Scan a QR code
+            </button>)}
+          {!scanning && <VirtualKeyboard value={code} onChange={(v) => setCode(v.toUpperCase())} uppercase />}
           <button
             type="button"
             onClick={validate}
-            disabled={!code.trim() || validating}
+            disabled={scanning || !code.trim() || validating}
             className="flex items-center justify-center gap-2 rounded-2xl border-2 border-orange-500 bg-orange-600 py-4 text-lg font-semibold transition hover:bg-orange-500 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {validating ? (

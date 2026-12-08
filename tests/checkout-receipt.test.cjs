@@ -340,3 +340,35 @@ test('customer can see the remaining $2.50 credit in the cart and on the receipt
  const {ReceiptPrompt}=x.load('src/components/receipt-prompt.tsx');
  assert.match(tree.root.findByType(ReceiptPrompt).props.balanceMessage,/Solde restant.*2,50/);
 });
+
+test('a $2.50 credit on a $5 item shows $2.50 due and sends only the uncovered amount for payment',async t=>{
+ const payments=[];
+ const reply=body=>({ok:true,status:200,json:async()=>body});
+ const fetch=async(url,options={})=>{
+  if(url.endsWith('/employee/config'))return reply({ok:true,enabled:false});
+  if(url.endsWith('/corporate/validate'))return reply({ok:true,valid:true,discountValue:2.50});
+  if(url.endsWith('/stripe/pay')){
+   payments.push(JSON.parse(options.body));
+   return reply({readerUnavailable:true});
+  }
+  if(url.endsWith('/purchase/free'))assert.fail('A partial credit requires a payment');
+  return reply([]);
+ };
+ const {CartPanel}=checkoutLoader(fetch).load('src/components/cart-panel.tsx');
+ let tree;
+ await Renderer.act(async()=>{tree=Renderer.create(React.createElement(CartPanel,{
+  cartItems:[{id:'item',name:'Article',price:5,orderQuantity:1,quantity:8,location:'10'}],
+  onUpdateQuantity(){},onRemoveItem(){},onPurchase(){},onClearCart(){},
+ }));});
+ t.after(()=>Renderer.act(()=>tree.unmount()));
+ await Renderer.act(()=>tree.root.find(n=>typeof n.props.onApply==='function').props.onApply({
+  kind:'promo',promoId:'gift',code:'TEST25',discountType:'fixed',discountValue:2.5,creditBalanceCents:250}));
+ const due=tree.root.findByProps({className:'flex w-full justify-between font-bold text-xl'});
+ assert.match(text(due),/Reste à payer.*2,50/);
+ const checkout=tree.root.findAllByType('button').find(n=>text(n).includes('Passer au paiement'));
+ await Renderer.act(async()=>{await checkout.props.onClick();});
+ assert.equal(payments.length,1);
+ const [order]=payments;
+ assert.equal(order.promoCode,'TEST25');
+ assert.equal(order.items[0].price*order.items[0].qty-order.discountCents,250);
+});
