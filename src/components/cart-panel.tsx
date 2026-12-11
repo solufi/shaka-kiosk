@@ -5,7 +5,7 @@ import {QRCodeSVG} from 'qrcode.react';
 import { refundMessage, settlePayment, type RefundDetails } from '@/lib/payment-settlement';
 import {fridgeAccessTimeoutMs,pendingDoorStep,type DoorStep} from '@/lib/fridge-instructions';
 import {FridgeDoorPrompt} from './fridge-door-prompt';
-import {cartPricing,productSellingCents,productDepositCents} from '@/lib/cart-pricing';
+import {belowCardMinimum,cartPricing,productSellingCents,productDepositCents} from '@/lib/cart-pricing';
 import { ProductPhoto } from './product-photo';
 import { useTestMode } from './test-mode';
 import { SimulatedCheckout } from './simulated-checkout';
@@ -113,6 +113,14 @@ function RetailCartPanel({
   const amounts=cartPricing(cartItems,testMode.active?null:appliedPromo,funded);
   const subtotal=amounts.subtotalCents/100,discount=amounts.discountCents/100,total=amounts.totalCents/100,discountCents=amounts.discountCents;
 
+  const smallBalance = !testMode.active && belowCardMinimum(amounts.totalCents);
+  const minimumNotice = smallBalance && (
+    <div role="alert" className="w-full rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm text-amber-950">
+      <p className="font-bold">Paiement par carte de 0,50 $ minimum</p>
+      <p>Ajoutez un article ou modifiez votre commande.</p>
+      <p lang="en" className="mt-1"><strong>Minimum card payment is $0.50.</strong> Add an item or change your order.</p>
+    </div>
+  );
   const [chooseMethod,setChooseMethod]=useState(false);
   const [channel,setChannel]=useState<'qr'|'terminal'>('terminal');
   const [qrUrl,setQrUrl]=useState('');
@@ -411,6 +419,7 @@ function RetailCartPanel({
   const startPayment = async (confirmedNumber?:string, method:'terminal'|'qr'='terminal') => {
     if (!cartItems.length || paymentState!=='idle' || (confirmedNumber && !needsNumber)) return;
     if (testMode.active) {setTestCart([...cartItems]);return;}
+    if (smallBalance) {setChooseMethod(false);return;}
     const earlyFailure=(reason:'unrouted'|'funding'|'promo')=>{
       const id=crypto.randomUUID();setSupportSession('attempt-'+id);reportLocalAttempt(id,reason);
     };
@@ -701,7 +710,8 @@ function RetailCartPanel({
             <span>Solde à payer <span lang="en" className="text-slate-600">/ Amount due</span></span>
             <strong className="text-xl">{total.toFixed(2).replace('.',',')} $</strong>
           </div>
-          <PaymentMethodButton icon={CreditCard} disabled={funding?.readerOnline===false}
+          {minimumNotice}
+          <PaymentMethodButton icon={CreditCard} disabled={smallBalance||funding?.readerOnline===false}
             french={funding?.readerOnline===false?'Terminal hors ligne':'Carte ou sans contact au terminal'}
             english={funding?.readerOnline===false?'Card reader offline':'Insert or tap your card at the reader'}
             onClick={()=>startPayment(undefined,'terminal')} />
@@ -976,11 +986,12 @@ function RetailCartPanel({
                 <span>{funded?'À payer par vous':creditCode?'Reste à payer / Amount due':'Total'}</span>
                 <span>{cartMoney.format(total)}</span>
               </div>
+              {minimumNotice}
               <Button
                 className="h-auto min-h-11 w-full whitespace-normal px-3 py-2"
                 size="lg"
                 onClick={()=>{if(!testMode.active&&!funded&&total>0&&(funding?.onlineCheckout||funding?.corporateCodes))setChooseMethod(true);else void startPayment();}}
-                disabled={paymentState !== 'idle'||(funded&&funding?.available===false)}
+                disabled={smallBalance||paymentState !== 'idle'||(funded&&funding?.available===false)}
               >
                 {testMode.active?'Tester le panier / Test cart':funded?'Prendre les articles · pris en charge / Collect covered items':total<=0&&creditCode?'Utiliser mon crédit / Use my credit':total<=0?'Valider la commande gratuite / Confirm free order':'Passer au paiement / Checkout'}
               </Button>

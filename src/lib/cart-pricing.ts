@@ -17,3 +17,7 @@ export function cartPricing(items: CartItem[], promo?: { kind?: string; discount
   if (!Number.isSafeInteger(discountCents) || discountCents < 0 || discountCents > subtotalCents) throw Error('Rabais invalide; saisissez le code à nouveau');
   return { goodsSubtotalCents, depositCents, subtotalCents, discountCents, totalCents: subtotalCents - discountCents };
 }
+
+export function belowCardMinimum(cents: number) {
+  return cents > 0 && cents < 50;
+}

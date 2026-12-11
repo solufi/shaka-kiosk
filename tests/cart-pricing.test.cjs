@@ -27,3 +27,14 @@ test('the customer product card and detail show the unit price before deposit',(
  assert.equal((html.match(/4,99/g)||[]).length,2);
  assert.doesNotMatch(html,/5,09|consigne/i);
 });
+
+test('card minimum uses remaining cents including deposits and permits fully covered carts',()=>{
+ const {cartPricing,belowCardMinimum}=loader(root,{}).load('src/lib/cart-pricing.ts');
+ const credit={kind:'promo',discountType:'fixed',discountValue:1.75};
+ const drink={price:1.75,depositCents:10,orderQuantity:1};
+ for (const cents of [1,10,49]) assert.equal(belowCardMinimum(cents),true);
+ for (const cents of [0,50,51]) assert.equal(belowCardMinimum(cents),false);
+ assert.equal(belowCardMinimum(cartPricing([drink],credit).totalCents),true);
+ assert.equal(belowCardMinimum(cartPricing([{...drink,depositCents:0}],credit).totalCents),false);
+ assert.equal(belowCardMinimum(cartPricing([drink,{price:0.40,orderQuantity:1}],credit).totalCents),false);
+});
