@@ -36,6 +36,7 @@ interface PromoInputProps {
   /** Disable input (e.g. during payment) */
   disabled?: boolean;
   corporateOnly?: boolean;
+  paymentOption?: boolean;
 }
 
 export function PromoInput({
@@ -45,6 +46,7 @@ export function PromoInput({
   onRemove,
   disabled = false,
   corporateOnly = false,
+  paymentOption = false,
 }: PromoInputProps) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
@@ -53,22 +55,39 @@ export function PromoInput({
 
   const [scanning, setScanning] = useState(false);
   const generation = useRef(0);
-  useEffect(() => () => { generation.current++; }, []);
+  const pending = useRef(false);
+  const scanId = useRef('');
+  function endScan(reason?: string) {
+    const id = scanId.current;
+    scanId.current = '';
+    if (id && reason) {
+      void fetch('/api/attempts', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id,reason}),keepalive:true}).catch(()=>{});
+    }
+    return id;
+  }
+  useEffect(() => () => { generation.current++; endScan('qr_cancel'); }, []);
   const dismiss = () => {
     generation.current++;
+    pending.current = false;
+    endScan("qr_cancel");
     setScanning(false);setOpen(false);setCode('');setError(null);setValidating(false);
   };
-  const validate = async () => {
+  const validate = async (value: string, scan?: string) => {
+    const clean = value.trim().toUpperCase();
+    if (!clean || pending.current) return;
+    pending.current = true;
     const attempt = ++generation.current;
-    const clean = code.trim().toUpperCase();
-    if (!clean) return;
+    const attemptId = scan || crypto.randomUUID();
     setValidating(true);
     setError(null);
     try {
       const res = await fetch('/api/machine/corporate/validate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: clean, machineId, redeem: false }),
+        body: JSON.stringify({ code: clean, machineId, redeem: false, attemptId,
+          source: scan ? 'qr' : corporateOnly ? 'company' : 'manual' }),
+        signal: AbortSignal.timeout(18000),
       });
       const data = await res.json();
       if (attempt !== generation.current) return;
@@ -110,7 +129,7 @@ export function PromoInput({
     } catch {
       if (attempt === generation.current) setError('Impossible de joindre le serveur. / Unable to reach the server.');
     } finally {
-      if (attempt === generation.current) setValidating(false);
+      if (attempt === generation.current) { pending.current = false; setValidating(false); }
     }
   };
 
@@ -149,6 +168,10 @@ export function PromoInput({
   }
 
   if (!open) {
+    if (paymentOption) {
+      return <PaymentMethodButton icon={Tag} french="Code promo ou crédit"
+        english="Promo or credit code" disabled={disabled} onClick={() => setOpen(true)} />;
+    }
     if (corporateOnly) {
       return <PaymentMethodButton icon={Tag} french="Code personnel ou d’entreprise"
         english="Personal or company code" disabled={disabled} onClick={() => setOpen(true)} />;
@@ -158,10 +181,10 @@ export function PromoInput({
         type="button"
         onClick={() => setOpen(true)}
         disabled={disabled}
-        className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-muted-foreground/30 px-3 py-2 text-sm text-muted-foreground transition hover:border-primary hover:text-primary disabled:opacity-50"
+        className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-orange-500 bg-orange-50 px-3 py-3 text-base font-bold text-orange-950 transition hover:bg-orange-100 disabled:opacity-50"
       >
         <Tag className="h-4 w-4" />
-        Code promo ou crédit / Promo or credit code
+        <span>Code promo ou crédit <span lang="en" className="block text-sm font-medium">Promo or credit code</span></span>
       </button>
     );
   }
@@ -170,7 +193,7 @@ export function PromoInput({
     <div className="fixed inset-0 z-[55] flex items-center justify-center bg-black/85 p-4">
       <div role="dialog" aria-modal="true" aria-labelledby="code-prompt-title" className="max-h-full w-full max-w-2xl overflow-y-auto rounded-3xl bg-slate-900 p-6 shadow-2xl">
         <div className="flex flex-col gap-4 text-white">
-          <CatalogCountdown onExpire={dismiss}/>
+          {!paymentOption && !corporateOnly && <CatalogCountdown onExpire={dismiss}/>}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Tag className="h-6 w-6 text-orange-400" />
@@ -194,15 +217,24 @@ export function PromoInput({
             <p role="alert" className="text-center text-red-400 font-medium">{error}<SupportContact/></p>
           )}
           {!corporateOnly && !validating && (scanning ? <PromoScanner
-            onRead={value => {setCode(value); setScanning(false); setError(null);}}
-            onCancel={() => setScanning(false)}/> :
-            <button type="button" className="rounded-xl border border-orange-400 p-3" onClick={()=>{setError(null); setScanning(true);}}>
-              Scanner un code QR / Scan a QR code
+            onRead={value => {
+              const id = endScan();
+              if (!id) return;
+              setCode(value); setScanning(false);
+              void validate(value, id);
+            }}
+            onFailure={(reason, message) => {
+              if (!endScan(reason)) return;
+              setScanning(false); setError(message);
+            }}
+            onCancel={() => {endScan('qr_cancel'); setScanning(false);}}/> :
+            <button type="button" className="rounded-xl bg-orange-500 p-3 text-lg font-bold text-slate-950" onClick={()=>{scanId.current = crypto.randomUUID(); setCode(""); setError(null); setScanning(true);}}>
+              Scanner le QR du crédit / Scan credit QR
             </button>)}
-          {!scanning && <VirtualKeyboard value={code} onChange={(v) => setCode(v.toUpperCase())} uppercase />}
+          {!scanning && !validating && <VirtualKeyboard value={code} onChange={(v) => setCode(v.toUpperCase())} uppercase />}
           <button
             type="button"
-            onClick={validate}
+            onClick={() => void validate(code)}
             disabled={scanning || !code.trim() || validating}
             className="flex items-center justify-center gap-2 rounded-2xl border-2 border-orange-500 bg-orange-600 py-4 text-lg font-semibold transition hover:bg-orange-500 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
           >

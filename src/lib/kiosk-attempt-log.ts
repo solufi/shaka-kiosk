@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-type Stage='screen_start'|'screen_offline'|'practice_start'|'practice_ok'|'practice_failed'|'test_reader_start'|'test_reader_approved'|'test_reader_declined'|'test_reader_canceled'|'test_reader_error'|'screen_refused';
+type Stage='screen_start'|'screen_offline'|'practice_start'|'practice_ok'|'practice_failed'|'test_reader_start'|'test_reader_approved'|'test_reader_declined'|'test_reader_canceled'|'test_reader_error'|'screen_refused'|'promo_failure';
 const machine=()=>process.env.MACHINE_ID||process.env.NEXT_PUBLIC_MACHINE_ID;
 const folder=(id:string)=>path.join(process.env.HOME||os.homedir(),'.shaka-cache','attempt-steps',encodeURIComponent(id));
 export function recordAttempt(session:string,stage:Stage,detail:string){

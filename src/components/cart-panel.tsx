@@ -438,7 +438,7 @@ function RetailCartPanel({
       try {
         const response = await fetch(`${getVendApiBase()}/corporate/validate`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: appliedPromo.code, redeem: false, quantity: cartItems.reduce((sum, item) => sum + item.orderQuantity, 0) }),
+          body: JSON.stringify({ code: appliedPromo.code, redeem: false, source:'checkout', attemptId:requestId, expectedValue:appliedPromo.discountValue, quantity: cartItems.reduce((sum, item) => sum + item.orderQuantity, 0) }),
         });
         const result = await response.json();
         if (generation !== checkoutGeneration.current) return;
@@ -705,9 +705,11 @@ function RetailCartPanel({
             french={funding?.readerOnline===false?'Terminal hors ligne':'Carte ou sans contact au terminal'}
             english={funding?.readerOnline===false?'Card reader offline':'Insert or tap your card at the reader'}
             onClick={()=>startPayment(undefined,'terminal')} />
+          {!funded && !appliedPromo && <PromoInput paymentOption machineId={MACHINE_ID} applied={null}
+            onApply={value=>{setAppliedPromo(value);setChooseMethod(false);}} onRemove={()=>{}}/>}
           {funding?.onlineCheckout && <PaymentMethodButton icon={QrCode} disabled={amounts.totalCents<50}
-            french={amounts.totalCents<50?'Code QR · minimum 0,50 $':'Payer sur mon téléphone · code QR'}
-            english={amounts.totalCents<50?'QR code · $0.50 minimum':'Pay on my phone · QR code'}
+            french={amounts.totalCents<50?'Code QR · minimum 0,50 $':'Payer sur mon téléphone · carte bancaire'}
+            english={amounts.totalCents<50?'QR code · $0.50 minimum':'Pay on my phone · bank card'}
             onClick={()=>startPayment(undefined,'qr')} />}
           {funding?.corporateCodes&&!appliedPromo&&<PromoInput corporateOnly machineId={MACHINE_ID} applied={null} onApply={value=>{setAppliedPromo(value);setChooseMethod(false);}} onRemove={()=>{}}/>}
           <Button variant="ghost" className="h-auto min-h-11 w-full flex-wrap whitespace-normal" onClick={()=>setChooseMethod(false)}>
@@ -961,7 +963,7 @@ function RetailCartPanel({
                     <span>{cartMoney.format(subtotal)}</span>
                   </div>
                   <div className="flex justify-between text-green-600 font-medium">
-                    <span data-report-private>{creditCode?'Crédit utilisé / Credit applied':appliedPromo.kind==='corporate'?'Prise en charge':'Rabais'} ({appliedPromo.code})</span>
+                    <span data-report-private>{creditCode?'Crédit appliqué / Credit applied':appliedPromo.kind==='corporate'?'Prise en charge':'Rabais'} ({appliedPromo.code})</span>
                     <span>−{cartMoney.format(discount)}</span>
                   </div>
                   {appliedPromo.creditBalanceCents !== undefined && <div className="flex justify-between">
