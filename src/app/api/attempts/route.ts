@@ -1,6 +1,6 @@
 import {adminAuthorized,localRequest} from '@/lib/local-admin';
 import {isReportId} from '@/lib/customer-report-reasons';
-import {recordAttempt} from '@/lib/kiosk-attempt-log';
+import {recordAttempt,flushAttempts} from '@/lib/kiosk-attempt-log';
 
 const reasons={
   unrouted:'Article sans emplacement de distribution',funding:'Prise en charge corporative indisponible',
@@ -9,6 +9,11 @@ const reasons={
 export async function POST(request:Request){
   if(!localRequest(request))return new Response(null,{status:403});
   const body=await request.json().catch(()=>null);
+  if(isReportId(body?.id) && ['qr_cancel','qr_camera','qr_invalid','qr_unread'].includes(body.reason)){
+    recordAttempt(body.id,'promo_failure',body.reason);
+    void flushAttempts();
+    return new Response(null,{status:204});
+  }
   if(!isReportId(body?.id)||typeof body.reason!=='string'||!Object.hasOwn(reasons,body.reason))return new Response(null,{status:400});
   const key=body.reason as keyof typeof reasons;
   if(key==='practice_ok'||key==='practice_failed'){
