@@ -1,5 +1,6 @@
 'use client';
 import {useState} from 'react';
+import {PickupPreview} from './pickup-preview';
 import { AlertTriangle, ArrowUp, CheckCircle } from 'lucide-react';
 import { doorSteps, type DoorStep } from '@/lib/fridge-instructions';
 
@@ -47,6 +48,8 @@ export function FridgeDoorPrompt({ phase, items = [], sessionId, reopenState }: 
 
   return (
     <div role="status" aria-live="polite" aria-atomic="true" data-pickup={pickup || undefined} className="pickup-prompt mx-auto grid w-full min-w-0 justify-items-center gap-3 rounded-2xl bg-slate-950 px-4 py-4 text-center text-white sm:px-8">
+      {sessionId && !sending && ['unlocking','awaiting_open','awaiting_close','customer_pickup'].includes(phase) &&
+        <PickupPreview key={sessionId} sessionId={sessionId}/>}
       {pickup && phase!=='customer_pickup' && <div className="pickup-fridge" data-awaiting-close={phase === 'awaiting_close' || undefined} aria-hidden="true"><div className="pickup-compartment"><span className="pickup-bottle"/><span className="pickup-door"/></div><div className="pickup-base"/></div>}
       {pickup ? (
         <div className="pickup-heading text-sky-300">
