@@ -1,4 +1,5 @@
 'use client';
+import {confirmedCardBlock, contactMessage} from '@/lib/card-block';
 import { CatalogCountdown } from './catalog-countdown';
 import { SettlementNotice } from "./settlement-notice";
 import {QRCodeSVG} from 'qrcode.react';
@@ -615,7 +616,7 @@ function RetailCartPanel({
           startingRequest.current = '';
           purchaseIdRef.current = session.session_id;
           setSupportSession(session.session_id);
-          setPaymentError('Le terminal a confirmé la fin du paiement.');
+          setPaymentError(confirmedCardBlock(session) ? contactMessage : 'Le terminal a confirmé la fin du paiement.');
           setPaymentState('denied');
           return;
         }
@@ -644,7 +645,11 @@ function RetailCartPanel({
         const session = data.session;
         if (!active || !response.ok || !session || session.session_id !== purchaseIdRef.current) return;
         if(cancelRequested.current)return;
-        if(channel==='qr' && ['denied','cancelled','timeout'].includes(session.payment_result) && session.settlement_complete){
+        if (confirmedCardBlock(session)) {
+          setPaymentError(contactMessage);setPaymentState('denied');
+        } else if (session.payment_channel==='terminal' && session.payment_result==='cancelled' && session.settlement_complete && !session.recovery_required && session.captured_amount===0) {
+          setPaymentError(session.error || 'Paiement annulé / Payment cancelled');setPaymentState('denied');
+        } else if(channel==='qr' && ['denied','cancelled','timeout'].includes(session.payment_result) && session.settlement_complete){
           setPaymentError(session.error || 'Ce code QR a expiré.');setPaymentState('denied');
         } else if (session.recovery_required || session.settlement_complete || session.settlement_target != null) {
           setPaymentError('Paiement à vérifier.');
@@ -869,12 +874,16 @@ function RetailCartPanel({
           <div className="mx-auto flex min-h-full max-w-4xl flex-col items-center justify-center gap-3 p-4 text-center text-white">
             <XCircle className="h-24 w-24 text-red-500" />
             <p className="text-3xl font-bold text-red-500">
-              {paymentState === 'timeout'
+              {paymentError===contactMessage ? 'Carte bloquée par Shaka / Card blocked by Shaka' : paymentState === 'timeout'
                 ? 'Délai expiré / Timed out'
                 : 'Transaction échouée / Transaction failed'}
             </p>
             {paymentError && (
-              <p className="text-lg text-red-300">{paymentError}</p>
+              paymentError===contactMessage ? <div className="max-w-2xl space-y-4 text-xl text-white" role="alert">
+                <p>Cette carte est bloquée sur nos machines. Aucun montant n’a été débité. Pour en discuter, écrivez-nous.</p>
+                <p lang="en">This card is blocked on our machines. You haven’t been charged. Please contact us.</p>
+                <p className="break-all text-2xl font-semibold text-amber-200">info@shakadistribution.ca</p>
+              </div> : <p className="text-lg text-red-300">{paymentError}</p>
             )}
             <p className="text-xl text-white/70">
               {freeVendRef.current && <span className="block">Aucun paiement n’a été effectué.</span>}
