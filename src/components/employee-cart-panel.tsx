@@ -1,4 +1,5 @@
 'use client';
+import {confirmedCardBlock, contactMessage} from '@/lib/card-block';
 import { CatalogCountdown } from './catalog-countdown';
 import { SettlementNotice } from "./settlement-notice";
 import {FridgeDoorPrompt} from './fridge-door-prompt';
@@ -61,7 +62,7 @@ export function EmployeeCartPanel({cartItems,onRemoveItem,onUpdateQuantity,onCle
    }
    if(start.readerUnavailable){clearPending();setQuote(null);setStage('code');setError(start.error);return;}
    setPhotoMissing(start.photo?.status==='unavailable');
-   if(!start.free){let authorized=false;const end=Date.now()+120000;while(Date.now()<end&&alive.current&&!cancelled.current){const d=await call('stripe/status');if(d.session?.session_id!==quote.id)throw Error('Le paiement ne correspond pas au retrait. Contactez le responsable.');setMessage(d.session.reader_location?`Présentez votre carte au terminal fixé sur ${d.session.reader_location}.`:'Présentez votre carte au terminal.');if(d.session.recovery_required)throw Error('Paiement à vérifier avant de continuer.');if(['authorized','captured'].includes(d.session.payment_result)){authorized=true;break;}if(['denied','error','timeout','cancelled'].includes(d.session.payment_result))throw Error('Paiement refusé ou annulé. Aucun retrait lancé.');await delay(1000);}if(cancelled.current)return;if(!authorized)throw Error('Autorisation non confirmée. Annulez le paiement avant un nouvel essai.');}
+   if(!start.free){let authorized=false;const end=Date.now()+120000;while(Date.now()<end&&alive.current&&!cancelled.current){const d=await call('stripe/status');if(d.session?.session_id!==quote.id)throw Error('Le paiement ne correspond pas au retrait. Contactez le responsable.');setMessage(d.session.reader_location?`Présentez votre carte au terminal fixé sur ${d.session.reader_location}.`:'Présentez votre carte au terminal.');if(confirmedCardBlock(d.session)){await cancel(quote.id);setError(contactMessage);return;}if(d.session.recovery_required)throw Error('Paiement à vérifier avant de continuer.');if(['authorized','captured'].includes(d.session.payment_result)){authorized=true;break;}if(['denied','error','timeout','cancelled'].includes(d.session.payment_result))throw Error('Paiement refusé ou annulé. Aucun retrait lancé.');await delay(1000);}if(cancelled.current)return;if(!authorized)throw Error('Autorisation non confirmée. Annulez le paiement avant un nouvel essai.');}
    if(!alive.current||cancelled.current)return;
    setStage('dispensing');setMessage('Distribution en cours.');
    let stopped=false;
