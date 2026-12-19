@@ -7,7 +7,7 @@ import {reportScreen} from '@/lib/report-screen';
 import {CircleHelp} from 'lucide-react';
 import {Button} from './ui/button';
 import {Dialog,DialogContent,DialogDescription,DialogTitle,DialogTrigger} from './ui/dialog';
-import {reportReasons,type ReportReason} from '@/lib/customer-report-reasons';
+import {reportReasons,validReportContact,type ReportReason,type ReportContact} from '@/lib/customer-report-reasons';
 
 type Status='choose'|'sending'|'queued'|'sent'|'error';
 type HelpProps = {inline?: boolean; prominent?: boolean; session?: string; onOpenChange?: (open: boolean) => void};
@@ -33,13 +33,20 @@ export function CustomerHelp({inline=false,prominent=false,session,onOpenChange}
   const [comment,setComment]=useState('');
   const [contact,setContact]=useState('');
   const [keyboard,setKeyboard]=useState<'comment'|'contact'|null>(null);
-  const address = contact.trim();
-  const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address);
-  const isPhone = /^\+?[0-9 ()-]+$/.test(address) && /^\d{7,15}$/.test(address.replace(/\D/g,''));
-  const validContact = !address || isEmail || isPhone;
-  // Fleet already stores private comments with the transaction evidence, including offline retries.
-  const contactLine = address ? (isEmail ? 'Courriel : ' : 'Cellulaire : ') + address : '';
-  const note = [comment.trim(), contactLine].filter(Boolean).join('\n\n');
+  const [channel,setChannel]=useState<ReportContact['channel']|'none'>();
+  const contactInput=useRef<HTMLInputElement>(null);
+  const recipient=channel && channel!=='none' ? {channel,value:contact.trim()} : undefined;
+  const validContact=channel==='none' || validReportContact(recipient);
+  const followUp=channel==='sms'
+    ? english?'We’ll contact you shortly by text message.':'Nous vous contacterons rapidement par SMS.'
+    : english?'We’ll contact you shortly by email.':'Nous vous contacterons rapidement par courriel.';
+  function selectChannel(next:ReportContact['channel']|'none'){
+    if(channel!==next)setContact('');
+    setChannel(next);setKeyboard(next==='none'?null:'contact');
+  }
+  useEffect(()=>{
+    if(keyboard==='contact')contactInput.current?.focus();
+  },[keyboard,channel]);
   const close=useCallback(()=>{setOpen(false);onOpenChange?.(false);},[onOpenChange]);
   const trigger=useRef<HTMLButtonElement>(null);
   const screenshot=useRef<Promise<string|undefined>>();
@@ -56,7 +63,7 @@ export function CustomerHelp({inline=false,prominent=false,session,onOpenChange}
   function changeOpen(next:boolean){
     if(sending.current)return;
     if(next){
-      setRefund(undefined);setComment('');setContact('');setKeyboard(null);
+      setChannel(undefined);setRefund(undefined);setComment('');setContact('');setKeyboard(null);
       screenshot.current=reportScreen();
       context.current=session || (typeof document!=='undefined' ? document.querySelector<HTMLElement>('[data-help-session]')?.dataset.helpSession : undefined);
       id.current=crypto.randomUUID();setStatus('choose');setReason(undefined);setEnglish(false);
@@ -64,12 +71,12 @@ export function CustomerHelp({inline=false,prominent=false,session,onOpenChange}
     setOpen(next);onOpenChange?.(next);
   }
   async function send(){
-    if(!reason || !validContact || note.length>1000 || sending.current || done)return;
+    if(!reason || !validContact || sending.current || done)return;
     sending.current=true;setStatus('sending');
     try {
       const image=await Promise.race([screenshot.current,new Promise<undefined>(resolve=>setTimeout(resolve,2500))]);
       const res=await fetch('/api/customer-reports',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({id:id.current,reason,session:context.current,comment:note||undefined,screenshot:image}),signal:AbortSignal.timeout(10000)});
+        body:JSON.stringify({id:id.current,reason,session:context.current,comment:comment.trim()||undefined,contact:recipient,withoutContact:channel==='none'?true:undefined,screenshot:image}),signal:AbortSignal.timeout(10000)});
       const result=await res.json();if(!res.ok || !result.ok)throw Error();
       setStatus(result.queued?'queued':'sent');
       if(!result.queued && reason==='no_item' && context.current && prominent){
@@ -95,10 +102,15 @@ export function CustomerHelp({inline=false,prominent=false,session,onOpenChange}
       {open && <CatalogCountdown key={refund?.state==='pending'?'reader':'report'} onExpire={close}/>}
       <DialogDescription>{done
         ? english?'Reference '+id.current.slice(0,8).toUpperCase():'Référence '+id.current.slice(0,8).toUpperCase()
+        : reason ? reportReasons[reason][english?1:0]
         : english?'What happened at this machine?':'Quel problème avez-vous rencontré sur cette machine ?'}</DialogDescription>
       {done ? <><p role="status">{status==='sent'
         ? english?'Thank you. Shaka has received your report.':'Merci. Shaka a reçu votre signalement.'
         : english?'Saved on this machine. Your report will be sent when the connection returns.':'Votre signalement est enregistré sur cette machine. Il sera transmis dès que la connexion le permettra.'}</p>
+        {recipient && <p className="rounded-xl bg-accent p-3 font-semibold">{status==='queued'
+          ? english?'Once we receive your report, we’ll contact you shortly by '+(channel==='sms'?'text message.':'email.')
+            :'Dès réception du signalement, nous vous contacterons rapidement par '+(channel==='sms'?'SMS.':'courriel.')
+          : followUp}</p>}
         {refund?.state==='pending' && Number(refund.amount)>0?<RefundReaderPrompt amount={refund.amount!} location={refund.location}/>:refund&&<p role="status" className="rounded-lg border p-3 text-lg font-semibold">{
           refund.state==='refunded'?'Remboursement confirmé / Refund confirmed · '+((refund.amount||0)/100).toFixed(2)+' $':
           refund.state==='transferred'?'Virement Interac déjà inscrit / Interac e-Transfer already recorded':
@@ -106,31 +118,51 @@ export function CustomerHelp({inline=false,prominent=false,session,onOpenChange}
           ['checking','processing','requested'].includes(refund.state)?'Vérification du remboursement… / Checking your refund…':
           'Shaka vérifiera votre remboursement. / Shaka will review your refund.'}</p>}
         <Button onClick={close}>{english?'Close':'Fermer'}</Button></>
-      : <><fieldset disabled={locked} className="grid gap-2">
+      : <>{!reason ? <fieldset disabled={locked} className="grid gap-2">
           <legend className="sr-only">{english?'Select a problem':'Choisir un motif'}</legend>
-          {(Object.keys(reportReasons) as ReportReason[]).map(key=><label key={key} className={'flex min-h-11 items-center gap-3 rounded-md border px-3 py-2 '+(reason===key?'border-primary bg-accent':'')}>
-            <input type="radio" name="customer-help-reason" checked={reason===key} onChange={()=>{
-              setReason(key);setStatus('choose');
-            }}/>{reportReasons[key][english?1:0]}</label>)}
-        </fieldset>
-        <div className="grid gap-2">
-          <label htmlFor={'comment-'+id.current}>{english?'What happened? (optional)':'Que s’est-il passé ? (facultatif)'}</label>
-          <textarea id={'comment-'+id.current} rows={2} maxLength={1000} value={comment} disabled={locked}
-            className="w-full rounded-md border bg-background p-2" onFocus={()=>setKeyboard('comment')} onChange={e=>setComment(e.target.value.slice(0,1000))}/>
-          <label htmlFor={'contact-'+id.current}>{english?'Cell number or email for follow-up (optional)':'Cellulaire ou courriel pour le suivi (facultatif)'}</label>
-          <input id={'contact-'+id.current} type="text" autoComplete="off" autoCapitalize="none" spellCheck={false}
-            value={contact} maxLength={254} disabled={locked} aria-invalid={!validContact}
-            className="min-h-11 w-full rounded-md border bg-background px-3" onFocus={()=>setKeyboard('contact')}
-            onChange={event=>setContact(event.target.value.slice(0,254))}/>
-          {!validContact && <p className="text-sm">{english?'Enter a valid cell number or email.':'Entrez un numéro de cellulaire ou un courriel valide.'}</p>}
-          {note.length>1000 && <p role="alert">{english?'Shorten your comment to include your contact details.':'Raccourcissez votre commentaire pour inclure vos coordonnées.'}</p>}
-          {keyboard && !locked && <><div className="[&_button]:min-w-0 [&_button]:h-10">
-            <VirtualKeyboard key={keyboard} emailMode={keyboard==='contact'} value={keyboard==='contact'?contact:comment}
-              onChange={v=>keyboard==='contact'?setContact(v.slice(0,254)):setComment(v.slice(0,1000))}/></div>
-            <Button variant="outline" onClick={()=>setKeyboard(null)}>{english?'Hide keyboard':'Masquer le clavier'}</Button></>}
-        </div>
+          {(Object.keys(reportReasons) as ReportReason[]).map(key=><label key={key} className="flex min-h-12 items-center gap-3 rounded-lg border px-3 py-2">
+            <input type="radio" name="customer-help-reason" checked={false} onChange={()=>setReason(key)}/>
+            {reportReasons[key][english?1:0]}</label>)}
+        </fieldset> : <>
+          <Button variant="outline" className="justify-self-start" disabled={locked} onClick={()=>{setReason(undefined);setKeyboard(null);}}>
+            {english?'Change reason':'Modifier le motif'}</Button>
+          <fieldset disabled={locked} className="grid gap-3" data-report-private="">
+            <legend className="mb-3 text-xl font-semibold">{english?'How can we reach you?':'Comment vous joindre ?'}</legend>
+            <div className="grid grid-cols-2 gap-3">
+              {(['sms','email'] as const).map(c=><Button key={c} aria-pressed={channel===c} variant={channel===c?'default':'outline'}
+                className="min-h-14 text-lg" onClick={()=>selectChannel(c)}>
+                {c==='sms'?'SMS':english?'Email':'Courriel'}</Button>)}
+            </div>
+            {recipient && <>
+              <label htmlFor={'contact-'+id.current} className="text-sm font-medium">{channel==='sms'
+                ? english?'Mobile number with area code':'Cellulaire avec indicatif régional'
+                : english?'Email address':'Adresse courriel'}</label>
+              <input ref={contactInput} id={'contact-'+id.current} type={channel==='sms'?'tel':'email'} autoComplete="off"
+                autoCapitalize="none" spellCheck={false} value={contact} maxLength={channel==='sms'?40:254}
+                aria-invalid={!!contact&&!validContact} placeholder={channel==='sms'?'514 555-0123':english?'name@example.com':'nom@exemple.ca'}
+                className="min-h-12 w-full rounded-lg border bg-background px-3 text-lg" onFocus={()=>setKeyboard('contact')}
+                onChange={event=>setContact(event.target.value)}/>
+              {contact && !validContact && <p role="alert" className="text-sm text-destructive">{channel==='sms'
+                ? english?'Enter a valid mobile number with area code.':'Entrez un numéro valide avec indicatif régional.'
+                : english?'Enter a valid email address.':'Entrez une adresse courriel valide.'}</p>}
+              <p className="font-medium">{followUp}</p>
+            </>}
+            {keyboard==='contact' && recipient && (channel==='sms'
+              ? <div className="grid grid-cols-3 gap-2">{[...'123456789+0','⌫'].map(d=>
+                  <Button key={d} variant="secondary" className="h-12 text-xl" onClick={()=>setContact(v=>d==='⌫'?v.slice(0,-1):(v+d).slice(0,40))}>{d}</Button>)}</div>
+              : <div className="[&_button]:min-w-0 [&_button]:h-11"><VirtualKeyboard emailMode value={contact} onChange={v=>setContact(v.slice(0,254))}/></div>)}
+            <Button variant={channel==='none'?'secondary':'outline'} aria-pressed={channel==='none'} className="min-h-11"
+              onClick={()=>selectChannel('none')}>{english?'Continue without contact details':'Continuer sans coordonnées'}</Button>
+            {channel==='none' && <p>{english?'We won’t be able to contact you.':'Nous ne pourrons pas vous recontacter.'}</p>}
+            <label htmlFor={'comment-'+id.current}>{english?'Details (optional)':'Précisions (facultatif)'}</label>
+            <textarea id={'comment-'+id.current} rows={2} maxLength={1000} value={comment}
+              className="w-full rounded-md border bg-background p-2" onFocus={()=>setKeyboard('comment')} onChange={e=>setComment(e.target.value.slice(0,1000))}/>
+            {keyboard==='comment' && <div className="[&_button]:min-w-0 [&_button]:h-11"><VirtualKeyboard value={comment} onChange={v=>setComment(v.slice(0,1000))}/></div>}
+            {keyboard && <Button variant="outline" onClick={()=>setKeyboard(null)}>{english?'Hide keyboard':'Masquer le clavier'}</Button>}
+          </fieldset>
+        </>}
         {status==='error'&&<p role="alert">{english?'Confirmation unavailable. You can retry or email Shaka.':'Confirmation indisponible. Vous pouvez réessayer ou écrire à Shaka.'}</p>}
-        <Button disabled={status==='sending'||!reason||!validContact||note.length>1000} onClick={()=>void send()}>{status==='sending'
+        <Button className="min-h-14 whitespace-normal text-lg" disabled={status==='sending'||!reason||!validContact} onClick={()=>void send()}>{status==='sending'
           ? english?'Sending…':'Envoi en cours…' : reason==='no_item' && prominent && context.current ? (english?'Send and check my refund':'Envoyer et vérifier mon remboursement') : english?'Send report':'Envoyer le signalement'}</Button></>}
       <p className="text-sm text-muted-foreground"><span lang="fr-CA">Vous pouvez aussi nous écrire.</span>{' '}
         <span lang="en-CA">You can also email us.</span>{' '}<strong>info@shakadistribution.ca</strong></p>

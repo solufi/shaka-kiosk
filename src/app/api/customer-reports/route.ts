@@ -8,7 +8,7 @@ export async function POST(request:Request) {
   const body=await request.json().catch(()=>null);
   if((body?.session!==undefined && (typeof body.session!=='string'||!/^[-\w.:#*]{1,160}$/.test(body.session)))||!isReportId(body?.id)||!isReportReason(body?.reason)||!validReportEvidence(body))return Response.json({ok:false},{status:400});
   try {
-    queueReport(body.id,body.reason,body.session,{comment:body.comment?.trim(),screenshot:body.screenshot});
+    queueReport(body.id,body.reason,body.session,{comment:body.comment?.trim(),screenshot:body.screenshot,contact:body.contact,withoutContact:body.withoutContact});
     await Promise.race([flushReports(),new Promise(resolve=>setTimeout(resolve,2200))]);
     const queued=isQueued(body.id);
     return Response.json({ok:true,queued},{status:queued?202:200});

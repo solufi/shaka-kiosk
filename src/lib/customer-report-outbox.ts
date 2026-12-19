@@ -17,7 +17,8 @@ export function queueReport(id:string,reason:ReportReason,session?:string,eviden
   fs.mkdirSync(directory(),{recursive:true,mode:0o700});
   if (isQueued(id)) {
     const previous:Entry=JSON.parse(fs.readFileSync(filename(id),'utf8'));
-    if(previous.reason!==reason || previous.machine!==machine || previous.session!==session) throw Error('Report identity conflict');
+    if(previous.reason!==reason || previous.machine!==machine || previous.session!==session ||
+       previous.withoutContact!==evidence.withoutContact || previous.contact?.channel!==evidence.contact?.channel || previous.contact?.value!==evidence.contact?.value) throw Error('Report identity conflict');
     return;
   }
   const temp=path.join(directory(),randomUUID()+'.tmp');
@@ -46,6 +47,7 @@ async function deliver() {
     const ack=await response.json();
     if(ack.ok!==true || ack.id!==entry.id)return;
     if((entry.comment || entry.screenshot) && ack.evidenceVersion!==1)continue;
+    if((entry.contact || entry.withoutContact) && ack.contactVersion!==1)continue;
     fs.unlinkSync(filename(entry.id));
   }
 }
