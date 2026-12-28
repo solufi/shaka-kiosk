@@ -97,3 +97,61 @@ test('five products lead to a short logo and playback resumes with the next prod
   await f.tick(8000);
   assert.equal(current(),'/api/product-images/photo6');
 });
+
+test('all valid specials precede the usual rotation, even with mixed categories and identical prices',()=>{
+  const items=[item('a','Jus'),item('b','Chips',{specialUntil:'manual'}),item('c','Eau',{specialUntil:2000}),
+    item('d','Barre',{specialUntil:1000}),item('e','Café',{visible:false,specialUntil:'manual'}),
+    item('f','C4',{quantity:0,specialUntil:'manual'}),item('g','Eau',{stockUnavailable:true,specialUntil:'manual'})];
+  const ids=(now,enabled=true)=>Array.from(show(items,undefined,now,enabled),s=>s.product.id);
+  assert.deepEqual(ids(1000),['b','c','a','d']);
+  assert.deepEqual(ids(2000),['b','a','c','d']);
+  assert.deepEqual(ids(1000,false),['a','b','c','d']);
+});
+test('the screensaver presents every special and price before the logo, then resumes and loops',async t=>{
+  const items=[item('normal','Barre régulière',{imageId:'n'}),...Array.from({length:6},(_,i)=>item('p'+i,'Chips '+i,
+      {imageId:'chips'+i,specialUntil:'manual',price:1.79,newUntil:Date.now()+20000}))];
+  const f=await screen(t,items,false,{images:[]},new Set(['/api/product-images/chips3']));
+  const name=()=>f.ui.root.findByProps({className:'showcase-name'}).children.join('');
+  const badges=()=>f.ui.root.findAllByProps({'aria-label':'Promo'}).length;
+  for(let i=0;i<6;i++){
+    assert.equal(name(),'Chips '+i);
+    assert.equal(badges(),1);
+    assert.equal(f.ui.root.findByProps({className:'showcase-art'}).props.style.overflow,'visible');
+    assert.doesNotMatch(JSON.stringify(f.ui.toJSON()),/Nouveau/);
+    assert.equal(f.ui.root.findByProps({className:'showcase-price'}).children.join(''),new Intl.NumberFormat('fr-CA',{style:'currency',currency:'CAD'}).format(1.79));
+    await f.tick(8000);
+  }
+  assert.equal(f.ui.root.findByType('img').props.src,'/Shaka_Transparent.png');
+  await f.tick(4000);assert.equal(name(),'Barre régulière');assert.equal(badges(),0);
+  await f.tick(8000);assert.equal(name(),'Chips 0');
+});
+test('the sale sticker takes priority until its deadline and never changes the price',async t=>{
+  let now=500,fn;
+  const {NewProductBadge}=loader(root,{},{},{Date:{now:()=>now},setTimeout:cb=>{fn=cb;return 1;},clearTimeout:()=>{}}).load('src/components/new-product-badge.tsx');
+  let tree;
+  const product={newUntil:2000,specialUntil:1000,price:1.95};
+  await Renderer.act(async()=>{tree=Renderer.create(React.createElement(NewProductBadge,{product}));});
+  t.after(()=>Renderer.act(()=>tree.unmount()));
+  assert.equal(tree.root.findByType('span').props['aria-label'],'Promo');
+  now=1000;await Renderer.act(async()=>fn());
+  assert.match(JSON.stringify(tree.toJSON()),/Nouveau/);
+  now=2000;await Renderer.act(async()=>fn());
+  assert.equal(tree.toJSON(),null);assert.equal(product.price,1.95);
+});
+
+test('catalogue and screensaver show the chosen percentage only at the matching price',async t=>{
+ const p=item('go','Go Gummy',{price:2.55,imageId:'go',specialDiscount:{regularCents:300,percent:15},specialUntil:'manual'});
+ const f=await screen(t,[p],false,{images:[]});
+ assert.equal(f.ui.root.findByProps({'aria-label':'Rabais de 15 %'}).children.join(''),'−15 %');
+ assert.match(f.ui.root.findByType('del').children.join(''),/3,00/);
+ assert.match(f.ui.root.findByProps({className:'showcase-price'}).children[0],/2,55/);
+ const {NewProductBadge}=loader(root,{}).load('src/components/new-product-badge.tsx');
+ let tree;
+ await Renderer.act(async()=>{tree=Renderer.create(React.createElement(NewProductBadge,{product:p}));});
+ t.after(()=>Renderer.act(()=>tree.unmount()));
+ assert.equal(tree.root.findByType('span').children.join(''),'−15 %');
+ await Renderer.act(async()=>tree.update(React.createElement(NewProductBadge,{product:{...p,price:3}})));
+ assert.equal(tree.root.findByType('span').children.join(''),'PROMO');
+ await Renderer.act(async()=>tree.update(React.createElement(NewProductBadge,{product:p,allowSpecial:false})));
+ assert.equal(tree.toJSON(),null);
+});

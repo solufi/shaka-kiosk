@@ -1,4 +1,6 @@
 export type Product = {
+  specialDiscount?: { regularCents: number; percent: number } | null;
+  specialUntil?: number | "manual" | null;
   newUntil?: number | null;
   newUntilOverride?: number | null;
   id: string;
