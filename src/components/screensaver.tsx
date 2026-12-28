@@ -1,9 +1,9 @@
 'use client';
 
-import { NewProductBadge } from "./new-product-badge";
+import { NewProductBadge, SpecialBadge, verifiedDiscount } from "./new-product-badge";
 import {useEffect,useRef,useState} from 'react';
 import type {DisplayLayout} from '@/lib/display-layout';
-import {showcaseProducts,type ShowcaseProduct} from '@/lib/showcase';
+import {isSpecial,showcaseProducts,type ShowcaseProduct} from '@/lib/showcase';
 import {localProductPhoto} from '@/lib/product-images';
 
 interface Media {id:string;filename:string;url:string;mediaType?:'image'|'video'}
@@ -73,14 +73,22 @@ export function Screensaver({onInteraction,products,layout,preview=false,include
     void refresh();const timer=setInterval(refresh,30000);
     return ()=>{active=false;clearInterval(timer);};
   },[preview]);
-  const candidates = showcaseProducts(products,layout);
-  const withPhoto = candidates.flatMap(slide => {
+  const [now,setNow]=useState(()=>Date.now());
+  const expiry=Math.min(...products.map(p=>p.specialUntil).filter((end):end is number=>typeof end==="number" && end>now));
+  useEffect(()=>{
+    if (!Number.isFinite(expiry)) return;
+    const timer=setTimeout(()=>setNow(Date.now()),Math.min(Math.max(0,expiry-Date.now()),2147483647));
+    return ()=>clearTimeout(timer);
+  },[expiry,now]);
+  const candidates = showcaseProducts(products,layout,now,!included);
+  const sources = candidates.map(slide => {
     const product = slide.product;
     const source = (preview && product.demoPhoto) || (product.imageId && localProductPhoto(product.imageId));
-    return source ? [{...slide, source}] : [];
+    return {...slide,source:source || ""};
   });
-  const {photos, discard} = useAvailablePhotos(withPhoto.map(slide => slide.source));
-  const slides = withPhoto.filter(slide => photos.has(slide.source));
+  const {photos, discard} = useAvailablePhotos(sources.map(slide => slide.source).filter(Boolean));
+  // A special keeps its place and its price even while its photo is unavailable.
+  const slides = sources.filter(slide => photos.has(slide.source) || (!included && isSpecial(slide.product,now)));
   const found=slides.findIndex(s=>s.product.id===position.id);
   const index=found<0?0:found;
   const slide=slides[index];
@@ -95,7 +103,9 @@ export function Screensaver({onInteraction,products,layout,preview=false,include
       if (p.cycle !== position.cycle) return p;
       if (logoTurn) return {...p,logoTurn:false,cycle:p.cycle+1};
       const productsSinceLogo = p.productsSinceLogo + (slide && !media ? 1 : 0);
-      const showLogo = productsSinceLogo >= 5;
+      // Finish the opening group of specials before inserting a logo.
+      const moreSpecials=!included && index+1<slides.length && isSpecial(slides[index+1].product,now);
+      const showLogo = productsSinceLogo >= 5 && !moreSpecials;
       return {
         id:(media?slides[0]?.product.id:nextId)||'',mediaTurn:!media && insertMedia,
         mediaIndex:p.mediaIndex+(media?1:0),cycle:p.cycle+1,
@@ -111,18 +121,23 @@ export function Screensaver({onInteraction,products,layout,preview=false,include
   },[slide?.product.id,slides[0]?.product.id,nextId,insertMedia,media?.id,duration,position.cycle]);
   const action=preview?'Revenir au mode test':'Touchez l’écran pour commencer';
   const product=logoTurn?undefined:slide?.product;
+  const special=product && !included && isSpecial(product,now);
+  const discount = product && special ? verifiedDiscount(product) : null;
   return <button type="button" className="shaka-showcase" data-theme={logoTurn?'brand':media?'media':slide?.kind||'brand'} onClick={onInteraction} aria-label={action}>
     {media?<div className="showcase-media" key={media.id}>
       {video?<video src={media.url} autoPlay muted playsInline onEnded={next} onError={next}/>:<img src={media.url} alt="" onError={next}/>}
       {(config?.overlayTitle || config?.overlaySubtitle) && <div className="showcase-caption" style={{color:config?.overlayColor}}>{config?.overlayTitle && !/^touchez l.écran pour commencer$/i.test(config.overlayTitle) && <strong>{config.overlayTitle}</strong>}<span>{config?.overlaySubtitle}</span></div>}
     </div>:product?<div className="showcase-slide" key={product.id+'-'+position.cycle}>
       <div className="showcase-copy">
-        <NewProductBadge product={product} className="mb-2" />
+        {!special && <NewProductBadge product={product} allowSpecial={false} className="mb-2" />}
         <span className="showcase-category">{slide.label}</span>
         <strong className="showcase-name">{product.name}</strong>
-        <span className="showcase-price">{included?'Fourni par l’entreprise':money.format(product.price)}</span>
+        <span className="showcase-price" style={special?{color:"#b91c1c"}:undefined}>{included?'Fourni par l’entreprise':money.format(product.price)}{discount && <del aria-label="Prix régulier" style={{marginLeft:"0.6em",fontSize:"0.72em",color:"var(--ink)",fontWeight:500}}>{money.format(discount.regularCents/100)}</del>}</span>
       </div>
-      <span className="showcase-art"><img className="showcase-photo" src={slide.source} alt={product.name} onError={()=>discard(slide.source)} draggable={false}/></span>
+      <span className="showcase-art" style={special?{overflow:"visible"}:undefined}>
+        {photos.has(slide.source) && <span style={{position:"absolute",inset:0,display:"grid",placeItems:"center",gridTemplate:"minmax(0,1fr) / minmax(0,1fr)",overflow:"hidden",borderRadius:"50%"}}><img className="showcase-photo" src={slide.source} alt={product.name} onError={()=>discard(slide.source)} draggable={false}/></span>}
+        {special && <SpecialBadge product={product} large className={photos.has(slide.source)?"absolute right-0 top-0":"scale-150"}/>}
+      </span>
     </div>:<div className="showcase-brand"><img src={shaka} alt="Shaka" draggable={false}/></div>}
     {(product||preview) && <span className="showcase-top">{preview?'Aperçu · Mode test':'Shaka'}</span>}
     <span className="showcase-action">{action}<span aria-hidden="true">↗</span></span>

@@ -82,6 +82,7 @@ export function ProductCard({ product, compact=false, employeeMode, placeholderI
   const [detailTab,setDetailTab] = useState<'nutrition'|'description'>('nutrition');
   const [descriptionPage,setDescriptionPage] = useState(0);
   const isSoldOut = product.quantity <= 0;
+  const showSpecial=!isSoldOut && !product.stockUnavailable && employeeMode!=="included" && employeeMode!=="blocked";
   const stockLabel = product.stockUnavailable ? 'Stock à vérifier' : isSoldOut ? 'Épuisé' : `${product.quantity} ${product.quantity === 1 ? 'restant' : 'restants'}`;
   const priceLabel=employeeMode==='included'?'Fourni par l’entreprise':employeeMode==='blocked'?'Non autorisé':new Intl.NumberFormat('fr-CA',{style:'currency',currency:'CAD'}).format(product.price);
   const [isDetailViewOpen, setIsDetailViewOpen] = useState(false);
@@ -140,7 +141,7 @@ export function ProductCard({ product, compact=false, employeeMode, placeholderI
               <CardHeader className="catalog-product-header p-0">
                 <div className="catalog-product-image relative aspect-square w-full">
                   <ProductPhoto imageId={product.imageId} name={product.name} className="object-contain p-2" />
-                  {!isSoldOut && <NewProductBadge product={product} className="absolute right-1 top-1" />}
+                  {!isSoldOut && <NewProductBadge product={product} allowSpecial={showSpecial} className={isAdmin && !compact ? "absolute left-2 top-2" : "absolute right-2 top-2"} />}
                   {isSoldOut && (
                     <div className="absolute inset-0 flex items-center justify-center bg-black/50">
                       <Badge variant="destructive" className="text-lg">{product.stockUnavailable ? "À VÉRIFIER" : "ÉPUISÉ"}</Badge>
@@ -247,7 +248,9 @@ export function ProductCard({ product, compact=false, employeeMode, placeholderI
           </DialogHeader>
           <div className="product-detail-body">
             <div className="product-detail-visual">
-              <div className="product-detail-photo"><ProductPhoto imageId={product.imageId} name={product.name} className="object-contain p-5" sizes="(max-width: 640px) 70vw, 40vw" /></div>
+              <div className="product-detail-photo"><ProductPhoto imageId={product.imageId} name={product.name} className="object-contain p-5" sizes="(max-width: 640px) 70vw, 40vw" />
+                {showSpecial && <NewProductBadge product={product} specialOnly className="absolute right-3 top-3"/>}
+              </div>
               <div className="flex items-center justify-between gap-3">
                 <span className="product-detail-price text-primary">{priceLabel}</span>
                 <Badge variant={isSoldOut?'destructive':'outline'}>{stockLabel}</Badge>
