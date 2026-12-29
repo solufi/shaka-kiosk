@@ -63,17 +63,64 @@ test("ambiguous motor outcome only queries status and never announces pickup",as
  assert.deepEqual(f.calls.map(r=>r.action),["open","claim","status"]);
  assert.doesNotMatch(JSON.stringify(f.ui.toJSON()),/Votre collation est prête/);
 });
-test("screensaver starts with photographed choices, then resumes the usual rotation",async t=>{
+async function campaignDisplay(t, config={images:[]}, props={}){
  const timers=new Map();
+ let now=0,serial=0,available=true,clicks=0;
+ const schedule=(fn,delay,repeat=false)=>{
+   const id=++serial;timers.set(id,{fn,due:now+delay,repeat:repeat?delay:0});return id;
+ };
  const {Screensaver}=loader(root,{}, {},{
-  fetch:async url=>reply(url==="/api/checkout-gifts"?{...offer,state:"preview"}:{images:[]}),
-  setTimeout:(f,n)=>{timers.set(n,f);return n;},clearTimeout:id=>timers.delete(id)
+   fetch:async url=>reply(url==="/api/checkout-gifts"?(available?{...offer,state:"preview"}:{state:"unavailable"}):config),
+   Date:{now:()=>now},Image:class{set src(value){this.naturalWidth=200;this.onload?.();}},
+   setInterval:(fn,ms)=>schedule(fn,ms,true),clearInterval:id=>timers.delete(id),
+   setTimeout:schedule,clearTimeout:id=>timers.delete(id)
  }).load("src/components/screensaver.tsx");
- let ui;await Renderer.act(async()=>{ui=Renderer.create(React.createElement(Screensaver,{products:[],onInteraction(){}}));});
- t.after(()=>Renderer.act(()=>ui.unmount()));
- assert.match(JSON.stringify(ui.toJSON()),/OFFRE PROMOTIONNELLE/);
- await Renderer.act(async()=>timers.get(8000)());
- assert.doesNotMatch(JSON.stringify(ui.toJSON()),/OFFRE PROMOTIONNELLE/);
+ const products=[{name:"Chips",quantity:1,imageId:"chips",id:"p",price:1.99}];
+ let ui;
+ await Renderer.act(async()=>{ui=Renderer.create(React.createElement(Screensaver,{products,onInteraction(){clicks++;},...props}));});
+ t.after(async()=>{await Renderer.act(async()=>ui.unmount());assert.equal(timers.size,0);});
+ const at=async end=>{
+   for(let i=0;i<150;i++){
+     const [id,job]=[...timers].sort((a,b)=>a[1].due-b[1].due)[0]||[];
+     if(!job||job.due>end){now=end;return JSON.stringify(ui.toJSON()).includes('OFFRE PROMOTIONNELLE');}
+     now=job.due;
+     if(job.repeat)job.due+=job.repeat;else timers.delete(id);
+     await Renderer.act(async()=>{await job.fn();});
+   }
+   assert.fail("timer loop");
+ };
+ return {at,ui,disable(){available=false;},get clicks(){return clicks;}};
+}
+test("12 seconds every 45 seconds from entry, independent of short catalogue loops and 30s refreshes",async t=>{
+ const f=await campaignDisplay(t);
+ for(const start of [0,45000,90000]){
+   assert.equal(await f.at(start),true);
+   assert.equal(f.ui.root.findAllByType("img").length,2);
+   assert.equal(await f.at(start+11999),true);
+   assert.equal(await f.at(start+12000),false);
+   assert.equal(await f.at(start+21000),false);
+   assert.equal(await f.at(start+44999),false);
+ }
+ assert.equal(await f.at(135000),true);
+ f.ui.root.findByType("button").props.onClick();assert.equal(f.clicks,1);
+ f.disable();assert.equal(await f.at(180000),false);
+});
+test("a long video resumes after the promotion and finishes its remaining time",async t=>{
+ const f=await campaignDisplay(t,{enabled:true,durationSeconds:40,images:[{url:"/ad.mp4",filename:"ad.mp4",id:"ad"}]});
+ await f.at(44000);
+ f.ui.root.findByType("video").props.onTimeUpdate({currentTarget:{currentTime:24}});
+ assert.equal(await f.at(45000),true);assert.equal(await f.at(57000),false);
+ const target={duration:40,currentTime:0};
+ f.ui.root.findByType("video").props.onLoadedMetadata({currentTarget:target});
+ assert.equal(target.currentTime,24);
+ await f.at(71999);assert.equal(f.ui.root.findAllByType("video").length,1);
+ await f.at(72000);assert.equal(f.ui.root.findAllByType("video").length,0);
+});
+test("no promotional windows in preview or company-funded mode",async t=>{
+ for(const props of [{included:true},{preview:true}]){
+   const f=await campaignDisplay(t,{images:[]},props);
+   assert.equal(await f.at(0),false);assert.equal(await f.at(45000),false);
+ }
 });
 test("a sellout while choosing greys out that flavour and allows a new selection",async t=>{
  const f=await screen(t,{state:"sold_out",availableIds:["bbq"]});
