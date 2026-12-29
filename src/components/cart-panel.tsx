@@ -33,6 +33,7 @@ import {
 import { PromoInput, type AppliedPromo } from './promo-input';
 import { PaymentMethodButton } from './payment-method-button';
 import { CustomerHelp } from './customer-help';
+import { CheckoutGift } from "./checkout-gift";
 import { ReceiptPrompt } from './receipt-prompt';
 import {reportLocalAttempt} from '@/lib/report-local-attempt';
 import { SupportContact } from './support-contact';
@@ -200,6 +201,7 @@ function RetailCartPanel({
   }
   // True when the current vend is fully employer-subsidized (total = 0): no
   // Stripe Terminal payment is taken, we dispense directly.
+  const [giftSession,setGiftSession]=useState("");
   const freeVendRef = useRef(false);
 
   // Load placeholder images dynamically
@@ -226,6 +228,7 @@ function RetailCartPanel({
     items.some((item) => item.useRelay);
 
   const resetPayment = useCallback(() => {
+    setGiftSession("");
     checkoutGeneration.current++;
     purchaseIdRef.current = '';
     setNumberOpen(false);setEmployeeNumber('');
@@ -376,6 +379,10 @@ function RetailCartPanel({
       try {
         const settled = await settlePayment(base, sessionId, (message,refund) => { if (current()) {setSettlementMessage(message);setReaderRefund(refund);} });
         if (!current()) return;
+        if (allDropsOk && settled.session.captured_amount > 0 && !testMode.active && !funded &&
+            !settled.session.refund_requested && !settled.session.recovery_required) {
+          setGiftSession(sessionId);
+        }
         setReaderRefund(settled.session);
         setSettlementMessage(refundMessage(settled.session));
       } catch (err) {
@@ -395,7 +402,7 @@ function RetailCartPanel({
       setPaymentError(vendError || (free?'Le produit gratuit n’a pas été distribué. Aucun paiement effectué.':'Le produit n’a pas été distribué. Le paiement sera vérifié.'));
       setPaymentState('vend_failed');
     }
-  }, [onPurchase, cartItems, appliedPromo, subtotal]);
+  }, [onPurchase, cartItems, appliedPromo, subtotal, testMode.active, funded]);
 
   const cancelPayment = useCallback(async () => {
     if(cancelRequested.current)return;
@@ -831,12 +838,18 @@ function RetailCartPanel({
             <p className="text-2xl font-semibold">Récupérez votre achat au bas de la machine / Collect your purchase at the bottom</p>
             <ArrowDown className="h-32 w-32 text-green-400 animate-bounce" />
           </div>}
-          {(receiptDismissed || (doorStep && !showReceipt)) &&
+          {!giftSession && (receiptDismissed || (doorStep && !showReceipt)) &&
             <CustomerHelp prominent session={supportSession} onOpenChange={setReportOpen}/>}
         </div>
       )}
 
-      {paymentState === 'success_normal' && (!doorStep || showReceipt) && !receiptDismissed && (
+      {paymentState === 'success_normal' && giftSession && (
+        <CheckoutGift sessionId={giftSession} onDone={delivered=>{
+          setGiftSession("");
+          if(delivered)onPurchase();
+        }}/>
+      )}
+      {paymentState === 'success_normal' && !giftSession && (!doorStep || showReceipt) && !receiptDismissed && (
           <ReceiptPrompt
             vendApiBase={getVendApiBase()}
             sessionId={purchaseIdRef.current}

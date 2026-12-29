@@ -1,5 +1,6 @@
 'use client';
 
+import {GiftBanner,giftRequest,type Offer} from "./checkout-gift";
 import { NewProductBadge, SpecialBadge, verifiedDiscount } from "./new-product-badge";
 import {useEffect,useRef,useState} from 'react';
 import type {DisplayLayout} from '@/lib/display-layout';
@@ -57,6 +58,25 @@ function useAvailablePhotos(sources: string[]) {
 export function Screensaver({onInteraction,products,layout,preview=false,included=false}:{
   onInteraction:()=>void;products:ShowcaseProduct[];layout?:DisplayLayout;preview?:boolean;included?:boolean
 }) {
+  const [bonus,setBonus]=useState<Offer>();
+  const [opening,setOpening]=useState(true);
+  useEffect(()=>{
+    if(preview||included)return;
+    let active=true;
+    const refresh=async()=>{
+      const r=await giftRequest("preview");
+      if(active)setBonus(r.state==="preview"&&r.choices?.length?r:undefined);
+    };
+    void refresh();
+    const timer=setInterval(refresh,30000);
+    return ()=>{active=false;clearInterval(timer);};
+  },[preview,included]);
+  const showBonus=!preview&&!included&&opening&&!!bonus;
+  useEffect(()=>{
+    if(!showBonus)return;
+    const timer=setTimeout(()=>setOpening(false),8000);
+    return ()=>clearTimeout(timer);
+  },[showBonus]);
   const [config,setConfig]=useState<Config|null>(null);
   const [position,setPosition]=useState({id:'',mediaTurn:false,mediaIndex:0,cycle:0,logoTurn:false,productsSinceLogo:0});
   useEffect(()=>{
@@ -99,6 +119,7 @@ export function Screensaver({onInteraction,products,layout,preview=false,include
   const nextId=slides[(index+1)%Math.max(1,slides.length)]?.product.id;
   const insertMedia=!!mediaList.length && candidates.length > 0 && (!slide || index===slides.length-1);
   function next(){
+    if(!logoTurn && !insertMedia && index===slides.length-1 || media)setOpening(true);
     setPosition(p=>{
       if (p.cycle !== position.cycle) return p;
       if (logoTurn) return {...p,logoTurn:false,cycle:p.cycle+1};
@@ -115,16 +136,16 @@ export function Screensaver({onInteraction,products,layout,preview=false,include
   }
   const duration=logoTurn?4:media?Math.max(1,Math.min(120,Number(config?.durationSeconds)||5)):8;
   useEffect(()=>{
-    if(!slide && !insertMedia)return;
+    if(showBonus || (!slide && !insertMedia))return;
     const timer=setTimeout(next,duration*1000);
     return ()=>clearTimeout(timer);
-  },[slide?.product.id,slides[0]?.product.id,nextId,insertMedia,media?.id,duration,position.cycle]);
+  },[showBonus,slide?.product.id,slides[0]?.product.id,nextId,insertMedia,media?.id,duration,position.cycle]);
   const action=preview?'Revenir au mode test':'Touchez l’écran pour commencer';
   const product=logoTurn?undefined:slide?.product;
   const special=product && !included && isSpecial(product,now);
   const discount = product && special ? verifiedDiscount(product) : null;
-  return <button type="button" className="shaka-showcase" data-theme={logoTurn?'brand':media?'media':slide?.kind||'brand'} onClick={onInteraction} aria-label={action}>
-    {media?<div className="showcase-media" key={media.id}>
+  return <button type="button" className="shaka-showcase" data-theme={showBonus?"brand":logoTurn?'brand':media?'media':slide?.kind||'brand'} onClick={onInteraction} aria-label={action}>
+    {showBonus?<GiftBanner offer={bonus}/>:media?<div className="showcase-media" key={media.id}>
       {video?<video src={media.url} autoPlay muted playsInline onEnded={next} onError={next}/>:<img src={media.url} alt="" onError={next}/>}
       {(config?.overlayTitle || config?.overlaySubtitle) && <div className="showcase-caption" style={{color:config?.overlayColor}}>{config?.overlayTitle && !/^touchez l.écran pour commencer$/i.test(config.overlayTitle) && <strong>{config.overlayTitle}</strong>}<span>{config?.overlaySubtitle}</span></div>}
     </div>:product?<div className="showcase-slide" key={product.id+'-'+position.cycle}>
